@@ -1,0 +1,117 @@
+package com.niuqu.chatbubble.compat;
+
+import com.mojang.logging.LogUtils;
+import com.niuqu.chatbubble.ChatBubbleScreen;
+import net.fabricmc.loader.api.FabricLoader;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Optional client-side bridge for Spatial GUI.
+ *
+ * <p>Spatial GUI only puts a screen on its 3D plane when the screen class is in
+ * its global {@code enabledScreens} list (or when its "all screens" option is on).
+ * E33Chat's chat screen is not one of the vanilla/container screens Spatial GUI
+ * knows about, so without this bridge it stays a normal flat screen until the
+ * player finds it in Spatial GUI's Screen Manager and enables it manually.</p>
+ *
+ * <p>The bridge is intentionally reflection-only: Spatial GUI is an optional
+ * dependency, and none of its classes are referenced from E33Chat's constant
+ * pool. It also respects an explicit entry in {@code disabledScreens} and never
+ * force-enables a screen the user disabled.</p>
+ */
+public final class SpatialGuiCompat {
+    private static final String SPATIAL_MOD_ID = "spatial_gui";
+    private static final String SCREEN_CLASS = ChatBubbleScreen.class.getName();
+    private static final int MAX_ATTEMPTS = 600;
+
+    private static boolean done;
+    private static int attempts;
+    private static boolean loggedFailure;
+
+    private SpatialGuiCompat() {}
+
+    /** Called from the client tick loop; cheap after the first successful pass. */
+    public static void tick() {
+        if (done) return;
+        if (!FabricLoader.getInstance().isModLoaded(SPATIAL_MOD_ID)) {
+            done = true;
+            return;
+        }
+        if (attempts++ > MAX_ATTEMPTS) {
+            done = true;
+            return;
+        }
+        try {
+            // Wait until Spatial GUI has finished its own client initializer and
+            // loaded its config, otherwise we'd save a config built from defaults.
+            Class<?> client = Class.forName("org.tastytrash.spatialGUI.client.SpatialGUIClient");
+            Object renderer = client.getMethod("renderer").invoke(null);
+            if (renderer == null) return;
+
+            Class<?> guiClass = Class.forName("org.tastytrash.spatialGUI.SpatialGUI");
+            Object guiConfig = guiClass.getField("config").get(null);
+            if (guiConfig == null) return;
+
+            Class<?> configClass = guiConfig.getClass();
+            Field enabledField = configClass.getField("enabledScreens");
+            Field disabledField = configClass.getField("disabledScreens");
+            Field seenField = configClass.getField("seenScreens");
+
+            List<String> enabled = asMutableList(enabledField.get(guiConfig));
+            List<String> disabled = asMutableList(disabledField.get(guiConfig));
+            List<String> seen = asMutableList(seenField.get(guiConfig));
+
+            if (disabled.contains(SCREEN_CLASS)) {
+                done = true;
+                LogUtils.getLogger().info("[e33chat] Spatial GUI: chat screen is explicitly disabled; leaving it flat");
+                return;
+            }
+
+            boolean changed = false;
+            if (!enabled.contains(SCREEN_CLASS)) {
+                enabled.add(SCREEN_CLASS);
+                enabledField.set(guiConfig, enabled);
+                changed = true;
+            }
+            if (!seen.contains(SCREEN_CLASS)) {
+                seen.add(SCREEN_CLASS);
+                seenField.set(guiConfig, seen);
+                changed = true;
+            }
+
+            if (changed) {
+                Class<?> configHandler = Class.forName("org.tastytrash.spatialGUI.config.SpatialGUIConfig");
+                Object handler = configHandler.getField("HANDLER").get(null);
+                Method save;
+                try {
+                    save = Class.forName("dev.isxander.yacl3.config.v2.api.ConfigClassHandler")
+                        .getMethod("save");
+                } catch (Throwable ignored) {
+                    save = handler.getClass().getMethod("save");
+                }
+                save.invoke(handler);
+            }
+            done = true;
+            LogUtils.getLogger().info("[e33chat] Spatial GUI: chat screen registered for 3D rendering"
+                + (changed ? "" : " (already enabled)"));
+        } catch (Throwable t) {
+            if (!loggedFailure) {
+                loggedFailure = true;
+                LogUtils.getLogger().info("[e33chat] Spatial GUI bridge not available yet: "
+                    + t.getClass().getSimpleName() + ": " + t.getMessage());
+            }
+            // Keep retrying for a few seconds: mod initializers and config loading
+            // are not ordered relative to E33Chat's first client ticks.
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> asMutableList(Object value) {
+        if (value instanceof List<?> list) return new ArrayList<>((List<String>) list);
+        return new ArrayList<>();
+    }
+}
