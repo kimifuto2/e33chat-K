@@ -1027,7 +1027,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
      *  直接借这个 widget 自己的 y，等于「照抄原版输入框文字画在哪一行」，渲染时两者必然同高；
      *  input 还没建好（理论上不该发生）时退回同一个表达式 ibY + 3。 */
     private int sidebarStatusY() {
-        return input != null ? input.getY() : inputBarY() + 3;
+        int absolute = input != null ? input.getY() : inputBarY() + 3;
+        return absolute - panelTop;
     }
 
     /** 侧边栏玩家列表**可见区底部**的 Y —— **原版（未加在线人数状态行之前）的表达式，原样恢复**。
@@ -1567,7 +1568,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         return Math.max(0, (width - panelW - visible) / 2);
     }
 
-    /** Spatial 3D 模式：内容整体占屏幕约 75%（横 16:9），四周留出可见世界。 */
+    /** Spatial 3D 模式：内容整体占屏幕约 75%（横 14:9），四周留出可见世界。 */
     private void applySpatialPanelBounds() {
         if (!isSpatialMode()) {
             panelTop = 0;
@@ -1583,7 +1584,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         if (!isSpatialMode()) return;
         int visible = (sidebarOpen || sidebarAnimating) ? spatialSidebarVisibleWidth() : 0;
         int maxW = Math.max(100, Math.round(width * 0.75f) - visible);
-        int landscape = Math.round(panelHeight * 16f / 9f);
+        int landscape = Math.round(panelHeight * 14f / 9f);
         panelW = Math.min(maxW, Math.max(panelW, landscape));
     }
 
