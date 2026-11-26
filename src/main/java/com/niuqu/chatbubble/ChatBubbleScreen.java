@@ -1601,16 +1601,23 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     }
 
     /**
-     * 面板高度改为屏幕 80%，宽度继续使用配置值（当前 1000 物理 / GUI scale 2
-     * = 500 逻辑），因此保留原有宽度，高度改为屏幕 80%并垂直居中。
+     * Spatial 3D 模式：面板宽、高都取屏幕的 40%，整体居中。
+     * 侧边栏仍是额外宽度，因此含侧边栏的整体会略宽于 40%。
      */
     private void applySpatialPanelBounds() {
-        panelHeight = Math.max(120, Math.round(height * 0.80f));
+        if (!isSpatialMode()) {
+            panelTop = 0;
+            panelHeight = height;
+            return;
+        }
+        panelHeight = Math.max(120, Math.round(height * 0.40f));
         panelTop = Math.max(0, (height - panelHeight) / 2);
+        applySpatialPanelWidth();
     }
 
-    /** 原始尺寸下不再按高度重算宽度。 */
     private void applySpatialPanelWidth() {
+        if (!isSpatialMode()) return;
+        panelW = Math.max(100, Math.min(width - SIDEBAR_W, Math.round(width * 0.40f)));
     }
 
     /** 只在 3D 模式下把 panelX 重算为“侧边栏 + 面板”整体居中。 */
