@@ -15,6 +15,7 @@ import com.niuqu.chatbubble.compat.ModernUIEmojiCompat;
 import com.niuqu.chatbubble.compat.SpatialGuiCompat;
 import com.niuqu.chatbubble.compat.NativeFileDialog;
 import com.niuqu.chatbubble.config.ChatBubbleConfigScreen;
+import com.niuqu.chatbubble.config.SpatialPanelConfig;
 import com.niuqu.chatbubble.render.Animation;
 import com.niuqu.chatbubble.render.AnimationStyle;
 import com.niuqu.chatbubble.render.BlurRenderer;
@@ -1600,21 +1601,21 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         return Math.max(0, (width - panelW - visible) / 2);
     }
 
-    /** Spatial 3D 模式使用用户指定的固定面板尺寸：400×438（逻辑像素）。 */
+    /** Spatial 3D 模式使用配置里的固定面板尺寸（逻辑像素，默认 400×438）。 */
     private void applySpatialPanelBounds() {
         if (!isSpatialMode()) {
             panelTop = 0;
             panelHeight = height;
             return;
         }
-        panelHeight = Math.min(438, height);
+        panelHeight = Math.max(80, Math.min(SpatialPanelConfig.height(), height));
         panelTop = Math.max(0, (height - panelHeight) / 2);
         applySpatialPanelWidth();
     }
 
     private void applySpatialPanelWidth() {
         if (!isSpatialMode()) return;
-        panelW = Math.max(100, Math.min(400, width));
+        panelW = Math.max(80, Math.min(SpatialPanelConfig.width(), width));
     }
 
     private void applySpatialPanelX() {
