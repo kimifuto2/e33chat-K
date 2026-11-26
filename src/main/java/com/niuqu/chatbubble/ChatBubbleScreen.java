@@ -1600,14 +1600,14 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         return Math.max(0, (width - panelW - visible) / 2);
     }
 
-    /** Spatial 3D 模式：内容整体占屏幕约 40% 高度（横 14:9），四周留出可见世界。 */
+    /** Spatial 3D 模式：内容整体占屏幕约 35% 高度（横 15.3:9），四周留出可见世界。 */
     private void applySpatialPanelBounds() {
         if (!isSpatialMode()) {
             panelTop = 0;
             panelHeight = height;
             return;
         }
-        panelHeight = Math.max(120, Math.round(height * 0.40f));
+        panelHeight = Math.max(120, Math.round(height * 0.35f));
         panelTop = Math.max(0, (height - panelHeight) / 2);
         applySpatialPanelWidth();
     }
@@ -1616,7 +1616,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         if (!isSpatialMode()) return;
         int visible = (sidebarOpen || sidebarAnimating) ? spatialSidebarVisibleWidth() : 0;
         int maxW = Math.max(100, Math.round(width * 0.75f) - visible);
-        int landscape = Math.round(panelHeight * 14f / 9f);
+        int landscape = Math.round(panelHeight * 15.3f / 9f);
         panelW = Math.min(maxW, Math.max(panelW, landscape));
     }
 
