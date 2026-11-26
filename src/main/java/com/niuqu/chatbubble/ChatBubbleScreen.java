@@ -1568,14 +1568,21 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         return Math.max(0, (width - panelW - visible) / 2);
     }
 
-    /** 恢复正常尺寸：高度铺满屏幕，宽度使用配置的 panelWidth / GUI scale。 */
+    /** Spatial 3D 模式使用用户指定的固定面板尺寸：400×438（逻辑像素）。 */
     private void applySpatialPanelBounds() {
-        panelTop = 0;
-        panelHeight = height;
+        if (!isSpatialMode()) {
+            panelTop = 0;
+            panelHeight = height;
+            return;
+        }
+        panelHeight = Math.min(438, height);
+        panelTop = Math.max(0, (height - panelHeight) / 2);
+        applySpatialPanelWidth();
     }
 
-    /** 宽度恢复配置值，不再按屏幕比例强制收缩。 */
     private void applySpatialPanelWidth() {
+        if (!isSpatialMode()) return;
+        panelW = Math.max(100, Math.min(400, width));
     }
 
     private void applySpatialPanelX() {
