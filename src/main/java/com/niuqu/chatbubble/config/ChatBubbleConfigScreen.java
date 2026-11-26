@@ -106,6 +106,8 @@ public class ChatBubbleConfigScreen extends Screen {
     private boolean blurEnabled, ownMentionNotify, ownQuoteNotify, ownWhisperNotify;
     private int mentionBannerDuration, timeSeparatorMinutes;
     private int panelWidth, bubbleCornerRadius, panelOpacity, soundVolume, bannerCornerRadius, bannerOpacity;
+    /** Spatial 3D 模式面板尺寸（逻辑像素），独立存 config/e33chat/spatial-panel.json。 */
+    private int spatialPanelWidth, spatialPanelHeight;
     private int bannerOffsetX, bannerOffsetY, bannerMaxStack;
     private String panelAnimStyle, bannerAnimStyle, popupAnimStyle, messageAnimStyle;
     private int historyRetentionDays;
@@ -217,6 +219,7 @@ public class ChatBubbleConfigScreen extends Screen {
     }
 
     private void saveAll() {
+        SpatialPanelConfig.save(spatialPanelWidth, spatialPanelHeight);
         if (themeCustom != null) {
             themeCustom.entrySet().removeIf(e -> e.getKey() == null || e.getValue() == null || e.getValue().isEmpty());
         }
@@ -301,6 +304,8 @@ public class ChatBubbleConfigScreen extends Screen {
         popupAnimStyle = cfg.popupAnimStyle(); messageAnimStyle = cfg.messageAnimStyle();
         historyRetentionDays = cfg.historyRetentionDays();
         timeSeparatorMinutes = cfg.timeSeparatorMinutes(); panelWidth = cfg.panelWidth();
+        spatialPanelWidth = SpatialPanelConfig.width();
+        spatialPanelHeight = SpatialPanelConfig.height();
         bubbleCornerRadius = cfg.bubbleCornerRadius();
         ownBubbleColor = cfg.ownBubbleColor(); otherBubbleColor = cfg.otherBubbleColor();
         ownTextColor = cfg.ownTextColor(); otherTextColor = cfg.otherTextColor();
@@ -500,6 +505,8 @@ public class ChatBubbleConfigScreen extends Screen {
                 () -> themeCustom.getOrDefault("panelBg", ""),
                 v -> { if (v == null || v.isEmpty()) themeCustom.remove("panelBg"); else themeCustom.put("panelBg", v); })),
             OptionDef.intBox("e33chat.config.panel_width", Ref.i(() -> panelWidth, v -> panelWidth = v), 800, 1600, 4),
+            OptionDef.intBox("e33chat.config.spatial_panel_width", Ref.i(() -> spatialPanelWidth, v -> spatialPanelWidth = v), 100, 1200, 4),
+            OptionDef.intBox("e33chat.config.spatial_panel_height", Ref.i(() -> spatialPanelHeight, v -> spatialPanelHeight = v), 100, 1200, 4),
             OptionDef.bool("e33chat.config.blur_enabled", Ref.b(() -> blurEnabled, v -> blurEnabled = v)),
             OptionDef.intBox("e33chat.config.panel_opacity", Ref.i(() -> panelOpacity, v -> panelOpacity = v), 0, 100, 3),
             OptionDef.bool("e33chat.config.animation", Ref.b(() -> animationEnabled, v -> animationEnabled = v)),
