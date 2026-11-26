@@ -1568,14 +1568,14 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         return Math.max(0, (width - panelW - visible) / 2);
     }
 
-    /** Spatial 3D 模式：内容整体占屏幕约 75%（横 14:9），四周留出可见世界。 */
+    /** Spatial 3D 模式：内容整体占屏幕约 40% 高度（横 14:9），四周留出可见世界。 */
     private void applySpatialPanelBounds() {
         if (!isSpatialMode()) {
             panelTop = 0;
             panelHeight = height;
             return;
         }
-        panelHeight = Math.max(120, Math.round(height * 0.75f));
+        panelHeight = Math.max(120, Math.round(height * 0.40f));
         panelTop = Math.max(0, (height - panelHeight) / 2);
         applySpatialPanelWidth();
     }
