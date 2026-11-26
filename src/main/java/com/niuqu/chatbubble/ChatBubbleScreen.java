@@ -13,6 +13,7 @@ import com.niuqu.chatbubble.chat.group.GroupModal;
 import com.niuqu.chatbubble.chat.group.GroupUi;
 import com.niuqu.chatbubble.compat.IMBlockerCompat;
 import com.niuqu.chatbubble.compat.ModernUIEmojiCompat;
+import com.niuqu.chatbubble.compat.SpatialGuiCompat;
 import com.niuqu.chatbubble.compat.NativeFileDialog;
 import com.niuqu.chatbubble.config.ChatBubbleConfigScreen;
 import com.niuqu.chatbubble.render.Animation;
@@ -226,6 +227,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     private EditBox quickChatInput;
     private static final int QUICK_CHAT_W = 140;
     private static boolean sidebarOpen;
+    /** 一旦确认处于 Spatial GUI 3D 模式就缓存，避免每帧走反射。 */
+    private boolean spatialModeCached;
 
     // Popup open animation timestamps (opening only; closing stays instant)
     private long settingsAnimStart, emojiAnimStart, quickAnimStart, searchAnimStart;
@@ -463,6 +466,11 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
 
         int physicalW = ChatBubbleClientSetup.config().panelWidth();
         int guiScale = (int) Math.round(minecraft.getWindow().getGuiScale());
+        boolean spatial = isSpatialMode();
+        if (spatial) {
+            sidebarOpen = true;
+            sidebarTargetOpen = true;
+        }
         panelW = Math.max(100, Math.min(physicalW / Math.max(1, guiScale), width));
         if (sidebarOpen) {
             panelX = SIDEBAR_W;
@@ -474,7 +482,9 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
             sidebarAnimating = false;
             sidebarTargetOpen = false;
         }
+        applySpatialPanelX();
         if (panelX + panelW > width) panelW = width - panelX;
+        applySpatialPanelX();
         titleY = 0;
         msgTop = titleY + TITLE_H + 1;
         barTop = height - BAR_H;
@@ -520,7 +530,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         sidebarSearchBox.setVisible(sidebarOpen);
         sidebarSearchBox.setResponder(s -> sidebarScrollOffset = 0);
         sidebarSearchBox.setCanLoseFocus(true);
-        if (sidebarOpen) sidebarSearchBox.setX(2 + SIDEBAR_SEARCH_TEXT_INSET);
+        if (sidebarOpen) sidebarSearchBox.setX(sidebarBaseX() + 2 + SIDEBAR_SEARCH_TEXT_INSET);
         addRenderableWidget(sidebarSearchBox);
 
         quickChatInput = new EditBox(font, 0, 0, QUICK_CHAT_W - 8, 12, Component.translatable("e33chat.menu.quick_chat"));
@@ -589,6 +599,11 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         int physicalW = ChatBubbleClientSetup.config().panelWidth();
         int guiScale = (int) Math.round(minecraft.getWindow().getGuiScale());
         panelW = Math.max(100, Math.min(physicalW / Math.max(1, guiScale), width));
+        if (isSpatialMode()) {
+            applySpatialPanelX();
+            if (panelX + panelW > width) panelW = width - panelX;
+            applySpatialPanelX();
+        }
         if (panelX + panelW > width) panelW = width - panelX;
         titleY = 0;
         msgTop = titleY + TITLE_H + 1;
@@ -726,7 +741,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
             sidebarAnimating = false;
             sidebarOpen = sidebarTargetOpen;
             panelX = sidebarOpen ? SIDEBAR_W : 0;
-            sidebarSearchBox.setX(2 + SIDEBAR_SEARCH_TEXT_INSET);
+            applySpatialPanelX();
+            sidebarSearchBox.setX(sidebarBaseX() + 2 + SIDEBAR_SEARCH_TEXT_INSET);
             sidebarSearchBox.setVisible(sidebarOpen);
             if (!sidebarOpen && sidebarSearchBox.isFocused()) setFocused(input);
             rebuildLayout();
@@ -734,7 +750,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         }
         float progress = getSidebarAnimProgress();
         panelX = (int) (SIDEBAR_W * progress);
-        sidebarSearchBox.setX(2 + SIDEBAR_SEARCH_TEXT_INSET + getSidebarScreenX());
+        applySpatialPanelX();
+        sidebarSearchBox.setX(sidebarBaseX() + 2 + SIDEBAR_SEARCH_TEXT_INSET + getSidebarScreenX());
         sidebarSearchBox.setVisible(progress > 0.01f);
         rebuildLayout();
     }
@@ -1514,7 +1531,42 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         // no-op: disable vanilla blur
     }
 
+    private boolean isSpatialMode() {
+        if (spatialModeCached) return true;
+        spatialModeCached = SpatialGuiCompat.isSpatialScreen(this);
+        return spatialModeCached;
+    }
+
+    /** Spatial GUI 3D 模式：面板横坐标随侧边栏宽度整体居中。 */
+    private int spatialSidebarVisibleWidth() {
+        float progress = (sidebarOpen || sidebarAnimating) ? getSidebarAnimProgress() : 0f;
+        return Math.round(SIDEBAR_W * Mth.clamp(progress, 0f, 1f));
+    }
+
+    private int sidebarBaseX() {
+        if (!isSpatialMode()) return 0;
+        int visible = spatialSidebarVisibleWidth();
+        return Math.max(0, (width - panelW - visible) / 2);
+    }
+
+    private void applySpatialPanelX() {
+        if (!isSpatialMode()) return;
+        int visible = spatialSidebarVisibleWidth();
+        int base = Math.max(0, (width - panelW - visible) / 2);
+        panelX = base + visible;
+    }
+
+    /** Spatial GUI 3D 模式：面板从屏幕上方向下滑入；关闭时向下滑出。 */
+    private float spatialTopDownProgress() {
+        if (!isSpatialMode() || !ChatBubbleClientSetup.config().animationEnabled()) return 1.0f;
+        long elapsed = Util.getMillis() - animStart;
+        float t = Mth.clamp((float) elapsed / ANIM_MS, 0f, 1f);
+        if (closing) return 1.0f - t * t;
+        return Animation.styleCurve(AnimationStyle.SLIDE, t);
+    }
+
     private float getAnimProgress() {
+        if (isSpatialMode()) return 1.0f;
         if (!ChatBubbleClientSetup.config().animationEnabled()) return 1.0f;
         AnimationStyle style = AnimationStyle.parse(ChatBubbleClientSetup.config().panelAnimStyle());
         if (style == AnimationStyle.NONE) return 1.0f;
@@ -1819,7 +1871,7 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
                 return true;
             }
         }
-        int sidebarX = getSidebarScreenX();
+        int sidebarX = sidebarBaseX() + getSidebarScreenX();
         if ((sidebarOpen || sidebarAnimating) && mouseX >= sidebarX && mouseX <= sidebarX + SIDEBAR_W) {
             // 先用真实的当前行数刷新上限，避免拿上一帧的旧上限滚出越界偏移。
             clampSidebarScroll();
@@ -1929,7 +1981,7 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
         }
 
         // Sidebar clicks
-        int sidebarX = getSidebarScreenX();
+        int sidebarX = sidebarBaseX() + getSidebarScreenX();
         if ((sidebarOpen || sidebarAnimating) && button == 0 && origX >= sidebarX && origX <= sidebarX + SIDEBAR_W) {
             // 搜索框那一行的命中带：覆盖搜索框本体（含外框圆角），也覆盖「+」按钮。
             int searchY = SIDEBAR_SEARCH_Y;
@@ -2036,7 +2088,8 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
                 if (!ChatBubbleClientSetup.config().animationEnabled()) {
                     sidebarOpen = !sidebarOpen; sidebarAnimating = false;
                     panelX = sidebarOpen ? SIDEBAR_W : 0;
-                    sidebarSearchBox.setX(2 + SIDEBAR_SEARCH_TEXT_INSET); sidebarSearchBox.setVisible(sidebarOpen);
+                    applySpatialPanelX();
+                    sidebarSearchBox.setX(sidebarBaseX() + 2 + SIDEBAR_SEARCH_TEXT_INSET); sidebarSearchBox.setVisible(sidebarOpen);
                     if (!sidebarOpen && sidebarSearchBox.isFocused()) setFocused(input);
                     rebuildLayout();
                 } else if (sidebarAnimating) {
@@ -2893,6 +2946,16 @@ boolean selDrag = textSelection.isDragActive();
     public void extractRenderState(GuiGraphicsExtractor raw, int mouseX, int mouseY, float delta) {
         UiCanvas g = UiCanvas.of(raw);
         tickSidebarAnimation();
+        applySpatialPanelX();
+        float spatialAnim = spatialTopDownProgress();
+        boolean spatialSlide = isSpatialMode() && spatialAnim < 1.0f;
+        if (spatialSlide) {
+            g.getMatrices().pushMatrix();
+            int dy = closing
+                ? (int) ((1.0f - spatialAnim) * height)
+                : (int) ((spatialAnim - 1.0f) * height);
+            g.getMatrices().translate(0, dy);
+        }
 
         float anim = getAnimProgress();
         AnimationStyle pstyle = AnimationStyle.parse(ChatBubbleClientSetup.config().panelAnimStyle());
@@ -2916,7 +2979,7 @@ boolean selDrag = textSelection.isDragActive();
         // moves horizontally (the panel slides in); FADE/ZOOM keep the bg
         // in place and fade/scale it in place instead.
         int fillLeft = (!sidebarAnimating && sidebarOpen && pstyle == AnimationStyle.SLIDE)
-            ? (int)(anim * SIDEBAR_W) : panelX;
+            ? (isSpatialMode() ? panelX : (int)(anim * SIDEBAR_W)) : panelX;
         if (ChatBubbleClientSetup.config().blurEnabled() && panelOpacity < 0.999f && !zoom) {
             BlurRenderer.blurPanel(g, panelOffset + fillLeft, 0, panelX + panelW - fillLeft, height);
         }
@@ -2980,12 +3043,13 @@ boolean selDrag = textSelection.isDragActive();
             int sidebarOffset = (closing && !fadeSidebar)
                 ? (int) ((getAnimProgress() - 1.0f) * SIDEBAR_W)
                 : (fadeSidebar ? 0 : getSidebarScreenX());
-            g.getMatrices().translate(sidebarOffset, 0);
+            int sidebarBase = sidebarBaseX();
+            g.getMatrices().translate(sidebarBase + sidebarOffset, 0);
             // Per-element alpha (vanilla drawTexture ignores setShaderColor; the
             // sidebar fades its own textures through the alpha path)
-            renderSidebar(g, mouseX - sidebarOffset, mouseY, fadeSidebar ? getAnimProgress() : 1f);
+            renderSidebar(g, mouseX - sidebarBase - sidebarOffset, mouseY, fadeSidebar ? getAnimProgress() : 1f);
             g.getMatrices().popMatrix();
-            if (closing) sidebarSearchBox.setX(2 + SIDEBAR_SEARCH_TEXT_INSET + sidebarOffset);
+            if (closing) sidebarSearchBox.setX(sidebarBase + 2 + SIDEBAR_SEARCH_TEXT_INSET + sidebarOffset);
         }
 
         g.getMatrices().pushMatrix();
@@ -3022,6 +3086,7 @@ boolean selDrag = textSelection.isDragActive();
 
         imageViewer.render(g, font, mouseX, mouseY, width, height, c());
 
+        if (spatialSlide) g.getMatrices().popMatrix();
         // Notification banner is rendered by ChatBubbleHudOverlay at z=300
     }
 
@@ -6313,6 +6378,7 @@ if (cmpLogged < 3 && quoteSenderMatches(m, owner.replySender())) {
 
     public void onClose() {
         if (ChatBubbleClientSetup.config().preserveInput()) savedInput = input.getValue();
+        // Spatial 3D 模式：先让面板向下滑出，结束后再交还屏幕（避免横向滑出）。
         if (!ChatBubbleClientSetup.config().animationEnabled()) {
             minecraft.gui.setScreen(null); return;
         }
