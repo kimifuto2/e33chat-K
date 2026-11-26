@@ -245,6 +245,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     private TextFieldWidget quickChatInput;
     private static final int QUICK_CHAT_W = 140;
     private static boolean sidebarOpen;
+    /** Spatial 首次进入时默认展开侧栏；之后尊重玩家手动收起的状态。 */
+    private static boolean sidebarStateInitialized;
     /** 一旦确认处于 Spatial GUI 3D 模式就缓存，避免每帧走反射。 */
     private boolean spatialModeCached;
 
@@ -487,10 +489,14 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         boolean spatial = isSpatialMode();
         if (spatial) {
             // Spatial GUI's 3D plane is centered on screen; keep the whole
-            // E33Chat interface centered inside that plane and start with the
-            // sidebar visible (players need it to switch conversations).
-            sidebarOpen = true;
-            sidebarTargetOpen = true;
+            // E33Chat interface centered inside that plane. The first 3D open
+            // starts with the sidebar visible; later opens keep the player's
+            // last hamburger state.
+            if (!sidebarStateInitialized) {
+                sidebarOpen = true;
+                sidebarStateInitialized = true;
+            }
+            sidebarTargetOpen = sidebarOpen;
         }
         panelW = Math.max(100, Math.min(physicalW / Math.max(1, guiScale), width));
         if (sidebarOpen) {
