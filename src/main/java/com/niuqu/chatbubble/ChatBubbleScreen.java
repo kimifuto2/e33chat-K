@@ -1617,7 +1617,9 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         int visible = (sidebarOpen || sidebarAnimating) ? spatialSidebarVisibleWidth() : 0;
         int maxW = Math.max(100, Math.round(width * 0.75f) - visible);
         int landscape = Math.round(panelHeight * 15.3f / 9f);
-        panelW = Math.min(maxW, Math.max(panelW, landscape));
+        // 3D 模式下面板宽度由高度和 15.3:9 决定；不能再用 max(配置宽度, 目标宽度)，
+        // 否则配置里的 500 会把 35% 高度的目标宽度吃掉，看起来比例完全没变。
+        panelW = Math.min(maxW, Math.max(100, landscape));
     }
 
     /** 只在 3D 模式下把 panelX 重算为“侧边栏 + 面板”整体居中。 */
