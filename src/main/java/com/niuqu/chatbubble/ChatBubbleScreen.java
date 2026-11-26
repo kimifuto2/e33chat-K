@@ -1564,19 +1564,17 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
 
     /** Spatial GUI 3D 模式：面板横坐标随侧边栏宽度整体居中。 */
     private int spatialSidebarVisibleWidth() {
-        // 3D 模式下侧边栏改为淡入淡出：动画期间仍预留 90px 布局，
-        // 避免面板在动画中横向抽动；只改变侧边栏自身透明度。
-        if (isSpatialMode()) {
-            return (sidebarOpen || sidebarAnimating) ? SIDEBAR_W : 0;
-        }
+        // Spatial 模式下侧边栏是“覆盖层”：面板始终按关闭态居中，
+        // 侧栏从消息区边缘滑入/滑出，不改变面板位置（避免开关时闪跳）。
+        if (isSpatialMode()) return 0;
         float progress = (sidebarOpen || sidebarAnimating) ? getSidebarAnimProgress() : 0f;
         return Math.round(SIDEBAR_W * Mth.clamp(progress, 0f, 1f));
     }
 
     private int sidebarBaseX() {
         if (!isSpatialMode()) return 0;
-        int visible = spatialSidebarVisibleWidth();
-        return Math.max(0, (width - panelW - visible) / 2);
+        // 侧栏最终位置在面板左侧；动画起点再向右偏移一个 SIDEBAR_W。
+        return Math.max(0, panelX - SIDEBAR_W);
     }
 
     /** Spatial 3D 模式使用配置里的固定面板尺寸（逻辑像素，默认 400×438）。 */
@@ -3014,10 +3012,6 @@ boolean selDrag = textSelection.isDragActive();
         // in place and fade/scale it in place instead.
         int fillLeft = (!sidebarAnimating && sidebarOpen && pstyle == AnimationStyle.SLIDE)
             ? (isSpatialMode() ? panelX : (int)(anim * SIDEBAR_W)) : panelX;
-        if (isSpatialMode() && (sidebarOpen || sidebarAnimating)) {
-            // 侧边栏淡出时，底层用面板背景接住，避免中间露出世界。
-            fillLeft = Math.min(fillLeft, sidebarBaseX());
-        }
         if (ChatBubbleClientSetup.config().blurEnabled() && panelOpacity < 0.999f && !zoom) {
             BlurRenderer.blurPanel(g, panelOffset + fillLeft, panelTop, panelX + panelW - fillLeft, panelHeight);
         }
