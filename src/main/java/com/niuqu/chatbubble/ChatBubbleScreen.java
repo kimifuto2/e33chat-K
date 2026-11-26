@@ -775,7 +775,11 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     }
 
     private int getSidebarScreenX() {
-        if (isSpatialMode()) return 0;
+        if (isSpatialMode()) {
+            // 打开：从消息区（右侧）向左滑入；关闭：向左滑出到消息区。
+            // progress=0 时在 panelX（消息区边缘），progress=1 时在 base。
+            return Math.round((1.0f - getSidebarAnimProgress()) * SIDEBAR_W);
+        }
         return (int) ((getSidebarAnimProgress() - 1.0f) * SIDEBAR_W);
     }
 
@@ -3106,7 +3110,8 @@ boolean selDrag = textSelection.isDragActive();
             // animation; the hamburger toggle always slides.
             boolean fadeSidebar = !sidebarAnimating && (pstyle == AnimationStyle.FADE || zoom);
             boolean spatialFade = isSpatialMode();
-            int sidebarOffset = spatialFade ? 0 : ((closing && !fadeSidebar)
+            // Spatial：从右往左滑入 + 淡入；关闭从左往右滑出 + 淡出。
+            int sidebarOffset = spatialFade ? getSidebarScreenX() : ((closing && !fadeSidebar)
                 ? (int) ((getAnimProgress() - 1.0f) * SIDEBAR_W)
                 : (fadeSidebar ? 0 : getSidebarScreenX()));
             int sidebarBase = sidebarBaseX();
