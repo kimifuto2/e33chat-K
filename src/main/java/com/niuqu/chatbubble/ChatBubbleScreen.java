@@ -775,11 +775,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     }
 
     private int getSidebarScreenX() {
-        if (isSpatialMode()) {
-            // 打开：从消息区（右侧）向左滑入；关闭：向左滑出到消息区。
-            // progress=0 时在 panelX（消息区边缘），progress=1 时在 base。
-            return Math.round((1.0f - getSidebarAnimProgress()) * SIDEBAR_W);
-        }
+        if (isSpatialMode()) return 0;
         return (int) ((getSidebarAnimProgress() - 1.0f) * SIDEBAR_W);
     }
 
@@ -1595,9 +1591,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
 
     /** Spatial GUI 3D 模式：面板横坐标随侧边栏宽度整体居中。 */
     private int spatialSidebarVisibleWidth() {
-        // Spatial 模式下侧边栏是“覆盖层”：面板始终按关闭态居中，
-        // 侧栏从消息区边缘滑入/滑出，不改变面板位置（避免开关时闪跳）。
-        if (isSpatialMode()) return 0;
+        // Spatial 模式下侧栏宽度随动画连续变化：面板与消息区向右滑，
+        // 侧栏同时向左滑出，二者都不再瞬间重排，避免开关时闪跳。
         float progress = (sidebarOpen || sidebarAnimating) ? getSidebarAnimProgress() : 0f;
         return Math.round(SIDEBAR_W * MathHelper.clamp(progress, 0f, 1f));
     }
@@ -1605,8 +1600,10 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     /** 面板/侧边栏整体最左侧；非 Spatial 模式保持原来的 x=0 贴左布局。 */
     private int sidebarBaseX() {
         if (!isSpatialMode()) return 0;
-        // 侧栏最终位置在面板左侧；动画起点再向右偏移一个 SIDEBAR_W。
-        return Math.max(0, panelX - SIDEBAR_W);
+        // 与 applySpatialPanelX 使用同一 visible 宽度：面板右移多少，
+        // 侧栏基座就左移多少，保证整体连续居中。
+        int visible = spatialSidebarVisibleWidth();
+        return Math.max(0, (width - panelW - visible) / 2);
     }
 
     /** Spatial 3D 模式使用配置里的固定面板尺寸（逻辑像素，默认 400×438）。 */
