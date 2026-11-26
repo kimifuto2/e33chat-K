@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.tooltip.HoveredTooltipPositioner;
@@ -504,8 +505,6 @@ public class ChatBubbleConfigScreen extends Screen {
                 () -> themeCustom.getOrDefault("panelBg", ""),
                 v -> { if (v == null || v.isEmpty()) themeCustom.remove("panelBg"); else themeCustom.put("panelBg", v); })),
             OptionDef.intBox("e33chat.config.panel_width", Ref.i(() -> panelWidth, v -> panelWidth = v), 800, 1600, 4),
-            OptionDef.intBox("e33chat.config.spatial_panel_width", Ref.i(() -> spatialPanelWidth, v -> spatialPanelWidth = v), 100, 1200, 4),
-            OptionDef.intBox("e33chat.config.spatial_panel_height", Ref.i(() -> spatialPanelHeight, v -> spatialPanelHeight = v), 100, 1200, 4),
             OptionDef.bool("e33chat.config.blur_enabled", Ref.b(() -> blurEnabled, v -> blurEnabled = v)),
             OptionDef.intBox("e33chat.config.panel_opacity", Ref.i(() -> panelOpacity, v -> panelOpacity = v), 0, 100, 3),
             OptionDef.bool("e33chat.config.animation", Ref.b(() -> animationEnabled, v -> animationEnabled = v)),
@@ -514,6 +513,9 @@ public class ChatBubbleConfigScreen extends Screen {
             OptionDef.enumCycle("e33chat.config.message_anim_style", Ref.s(() -> messageAnimStyle, v -> messageAnimStyle = v)),
             OptionDef.intBox("e33chat.config.avatar_size", Ref.i(() -> avatarSize, v -> avatarSize = v), 12, 32, 2),
             OptionDef.bool("e33chat.config.hide_repeated_avatars", Ref.b(() -> hideRepeatedAvatars, v -> hideRepeatedAvatars = v))),
+        SectionDef.of("e33chat.config.section.spatial",
+            OptionDef.intBox("e33chat.config.spatial_panel_width", Ref.i(() -> spatialPanelWidth, v -> spatialPanelWidth = v), 100, 1200, 4),
+            OptionDef.intBox("e33chat.config.spatial_panel_height", Ref.i(() -> spatialPanelHeight, v -> spatialPanelHeight = v), 100, 1200, 4)),
         SectionDef.of("e33chat.config.section.bubble_font",
             OptionDef.intBox("e33chat.config.bubble_size", Ref.i(() -> bubbleSize, v -> bubbleSize = v), 5, 14, 2),
             OptionDef.intBox("e33chat.config.bubble_corner_radius", Ref.i(() -> bubbleCornerRadius, v -> bubbleCornerRadius = v), 0, 10, 2),
@@ -717,6 +719,15 @@ box.setTextShadow(false);
         trackConfigFields();
     }
 
+    private static boolean isSpatialGuiLoaded() {
+        return FabricLoader.getInstance().isModLoaded("spatial_gui");
+    }
+
+    private static boolean isSpatialOption(String key) {
+        return key.equals("e33chat.config.spatial_panel_width")
+            || key.equals("e33chat.config.spatial_panel_height");
+    }
+
     @Override
     protected void init() {
         buildCats();
@@ -742,6 +753,10 @@ box.setTextShadow(false);
                 continue;
             }
             ClickableWidget w = opt.factory().create(y);
+            if (isSpatialOption(opt.key()) && !isSpatialGuiLoaded()) {
+                w.active = false;
+                if (w instanceof TextFieldWidget tf) tf.setEditable(false);
+            }
             w.visible = y >= viewTop() && y + 20 <= viewBottom();
             scrollWidgets.add(addDrawableChild(w));
             y += ROW_H;
