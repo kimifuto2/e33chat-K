@@ -197,6 +197,7 @@
   "e33chat.config.dnd_enabled": "公屏免打扰（DND）",
   "e33chat.config.dnd_enabled.desc": "只静默公屏/系统消息的灵动岛横幅与提示音；私聊按每个玩家单独开关（标题栏左侧那颗月亮按钮，在私聊视图下切换的就是当前对象），有人 @你 / 引用你时始终弹（@提醒优先），聊天图标红点不受影响",
   "e33chat.config.section.panel": "面板",
+  "e33chat.config.section.spatial": "Spatial GUI",
   "e33chat.config.section.bubble_font": "气泡与字体",
   "e33chat.config.section.msgdisplay": "消息显示",
   "e33chat.config.section.blocked": "屏蔽列表",

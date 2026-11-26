@@ -197,6 +197,7 @@
   "e33chat.config.dnd_enabled": "Public Do Not Disturb (DND)",
   "e33chat.config.dnd_enabled.desc": "Only silences the island banner and sounds for public/system messages; whispers have their own per-player switch (the moon button left of the title bar toggles whichever view you are in). @mentions and quotes always come through, and the chat-icon red dot is unaffected",
   "e33chat.config.section.panel": "Panel",
+  "e33chat.config.section.spatial": "Spatial GUI",
   "e33chat.config.section.bubble_font": "Bubbles & Text",
   "e33chat.config.section.msgdisplay": "Message Display",
   "e33chat.config.section.blocked": "Blocked List",
