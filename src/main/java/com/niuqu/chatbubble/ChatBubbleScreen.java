@@ -85,6 +85,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
 
     // Layout
     private int panelX, panelW;
+    /** Spatial 3D 模式下面板的高度与顶部留白；非 3D 模式为整屏。 */
+    private int panelTop, panelHeight;
     private static final int TITLE_H = 24;
     private int titleY, msgTop, msgBottom, barTop;
     private static final int PAD = UiTokens.PAD;
@@ -256,6 +258,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     private long settingsCloseStart, emojiCloseStart, quickCloseStart, searchCloseStart;
     private String whisperPartner;
     private int sidebarScrollOffset;
+    /** 当前帧侧边栏在屏幕上的左缘（scissor 不跟随矩阵，必须用屏幕坐标）。 */
+    private int sidebarScreenX;
     private int sidebarMaxScroll;
     private TextFieldWidget sidebarSearchBox;
 
@@ -499,7 +503,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
             sidebarTargetOpen = sidebarOpen;
         }
         panelW = Math.max(100, Math.min(physicalW / Math.max(1, guiScale), width));
-        applySpatialPanelWidth();
+        applySpatialPanelBounds();
         if (sidebarOpen) {
             panelX = SIDEBAR_W;
             sidebarAnimating = false; // sidebar is already in place; the panel's
@@ -513,9 +517,9 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         applySpatialPanelX();
         if (panelX + panelW > width) panelW = width - panelX;
         applySpatialPanelX();
-        titleY = 0;
+        titleY = panelTop;
         msgTop = titleY + TITLE_H + 1;
-        barTop = height - BAR_H;
+        barTop = panelTop + panelHeight - BAR_H;
         msgBottom = barTop - 1;
 
         int ibY = inputBarY();
@@ -559,7 +563,10 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         sidebarSearchBox.setVisible(sidebarOpen);
         sidebarSearchBox.setChangedListener(s -> sidebarScrollOffset = 0);
         sidebarSearchBox.setFocusUnlocked(true);
-        if (sidebarOpen) sidebarSearchBox.setX(sidebarBaseX() + 2 + SIDEBAR_SEARCH_TEXT_INSET);
+        if (sidebarOpen) {
+            sidebarSearchBox.setX(sidebarBaseX() + 2 + SIDEBAR_SEARCH_TEXT_INSET);
+            sidebarSearchBox.setY(panelTop + SIDEBAR_SEARCH_TEXT_Y);
+        }
         addDrawableChild(sidebarSearchBox);
 
         quickChatInput = new TextFieldWidget(textRenderer, 0, 0, QUICK_CHAT_W - 8, 12, Text.translatable("e33chat.menu.quick_chat"));
@@ -628,16 +635,16 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         int physicalW = ChatBubbleClientSetup.config().panelWidth();
         int guiScale = (int) Math.round(client.getWindow().getScaleFactor());
         panelW = Math.max(100, Math.min(physicalW / Math.max(1, guiScale), width));
+        applySpatialPanelBounds();
         if (isSpatialMode()) {
-            applySpatialPanelWidth();
             applySpatialPanelX();
             if (panelX + panelW > width) panelW = width - panelX;
             applySpatialPanelX();
         }
         if (panelX + panelW > width) panelW = width - panelX;
-        titleY = 0;
+        titleY = panelTop;
         msgTop = titleY + TITLE_H + 1;
-        barTop = height - BAR_H;
+        barTop = panelTop + panelHeight - BAR_H;
         msgBottom = barTop - 1;
 
         layoutInputField();
@@ -780,6 +787,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
             panelX = sidebarOpen ? SIDEBAR_W : 0;
             applySpatialPanelX();
             sidebarSearchBox.setX(sidebarBaseX() + 2 + SIDEBAR_SEARCH_TEXT_INSET);
+            sidebarSearchBox.setY(panelTop + SIDEBAR_SEARCH_TEXT_Y);
             sidebarSearchBox.setVisible(sidebarOpen);
             if (!sidebarOpen && sidebarSearchBox.isFocused()) setFocused(chatField);
             rebuildLayout();
@@ -789,6 +797,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         panelX = (int) (SIDEBAR_W * progress);
         applySpatialPanelX();
         sidebarSearchBox.setX(sidebarBaseX() + 2 + SIDEBAR_SEARCH_TEXT_INSET + getSidebarScreenX());
+        sidebarSearchBox.setY(panelTop + SIDEBAR_SEARCH_TEXT_Y);
         sidebarSearchBox.setVisible(progress > 0.01f);
         rebuildLayout();
     }
@@ -851,15 +860,15 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     private static final int SIDEBAR_LIST_TOP = (TITLE_H + 1) + SIDEBAR_ITEM_H + 2;
 
     private void renderSidebar(DrawContext g, int mouseX, int mouseY, float alpha) {
-        ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.SIDEBAR_BG), 0, 0, SIDEBAR_W, height, alpha);
-        ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.DIVIDER), SIDEBAR_W - 1, 0, 1, height, alpha);
+        ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.SIDEBAR_BG), 0, 0, SIDEBAR_W, panelHeight, alpha);
+        ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.DIVIDER), SIDEBAR_W - 1, 0, 1, panelHeight, alpha);
         // 搜索框/「+」与玩家列表之间的分割线：与右侧标题栏的分隔线同一 y=24，
         // 不画的话搜索行和「世界频道」行会直接粘在一起（用户截图里的红线位置）。
         ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.DIVIDER),
             0, TITLE_H, SIDEBAR_W - 1, 1, alpha);
         // 侧边栏底部状态行与上方列表的分割线：与聊天区底栏上沿同一条 barTop 线，
         // 这样侧边栏的「列表区 / 状态带」也和主区「消息区 / 输入栏」对齐。
-        ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.DIVIDER), 0, barTop, SIDEBAR_W - 1, 1, alpha);
+        ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.DIVIDER), 0, barTop - panelTop, SIDEBAR_W - 1, 1, alpha);
 
         int y = 2;
         int itemH = SIDEBAR_ITEM_H;
@@ -937,7 +946,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
                 // 看起来就像"列表自己滚到了中间"。
                 clampSidebarScroll(rows);
 
-                g.enableScissor(0, startY, SIDEBAR_W, visibleBottom);
+                g.enableScissor(sidebarScreenX, panelTop + startY,
+                    sidebarScreenX + SIDEBAR_W, panelTop + visibleBottom);
                 int scrollY = startY - sidebarScrollOffset;
                 for (SidebarRow row : rows) {
                     String name = row.name;
@@ -1048,7 +1058,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
      *  直接借这个 widget 自己的 y，等于「照抄原版输入框文字画在哪一行」，渲染时两者必然同高；
      *  chatField 还没建好（理论上不该发生）时退回同一个表达式 ibY + 3。 */
     private int sidebarStatusY() {
-        return chatField != null ? chatField.getY() : inputBarY() + 3;
+        int absolute = chatField != null ? chatField.getY() : inputBarY() + 3;
+        return absolute - panelTop;
     }
 
     /** 侧边栏玩家列表**可见区底部**的 Y —— **原版（未加在线人数状态行之前）的表达式，原样恢复**。
@@ -1068,7 +1079,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
      *  那条带子的上沿齐齐，状态行随后画在这条线**下面的带子里**（见 sidebarStatusY），
      *  既不占列表高度，也不会在列表和状态行之间留出多余空带。 */
     private int sidebarListBottom() {
-        return msgBottom > 0 ? msgBottom : height - BAR_H;
+        int absolute = msgBottom > 0 ? msgBottom : panelTop + panelHeight - BAR_H;
+        return absolute - panelTop;
     }
 
     /** 侧边栏玩家列表可见区高度（底部 = 原版表达式 sidebarListBottom()，再扣掉顶部
@@ -1588,13 +1600,24 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         return Math.max(0, (width - panelW - visible) / 2);
     }
 
-    /** Spatial 3D 模式：把面板拉成 16:9 左右的横向长条，避免 3D 平面里出现方屏/裁切。 */
+    /** Spatial 3D 模式：内容整体占屏幕约 75%（横 16:9），四周留出可见世界。 */
+    private void applySpatialPanelBounds() {
+        if (!isSpatialMode()) {
+            panelTop = 0;
+            panelHeight = height;
+            return;
+        }
+        panelHeight = Math.max(120, Math.round(height * 0.75f));
+        panelTop = Math.max(0, (height - panelHeight) / 2);
+        applySpatialPanelWidth();
+    }
+
     private void applySpatialPanelWidth() {
         if (!isSpatialMode()) return;
         int visible = (sidebarOpen || sidebarAnimating) ? spatialSidebarVisibleWidth() : 0;
-        int available = Math.max(100, width - visible);
-        int landscape = Math.round(height * 16f / 9f);
-        panelW = Math.min(available, Math.max(panelW, landscape));
+        int maxW = Math.max(100, Math.round(width * 0.75f) - visible);
+        int landscape = Math.round(panelHeight * 16f / 9f);
+        panelW = Math.min(maxW, Math.max(panelW, landscape));
     }
 
     /** 只在 3D 模式下把 panelX 重算为“侧边栏 + 面板”整体居中。 */
@@ -2020,21 +2043,23 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
         // Sidebar clicks
         int sidebarX = sidebarBaseX() + getSidebarScreenX();
         if ((sidebarOpen || sidebarAnimating) && button == 0 && origX >= sidebarX && origX <= sidebarX + SIDEBAR_W) {
+            // 侧边栏绘制时整体向下平移了 panelTop，命中带也要用本地 y。
+            double sidebarMouseY = mouseY - panelTop;
             // 搜索框那一行的命中带：覆盖搜索框本体（含外框圆角），也覆盖「+」按钮。
             int searchY = SIDEBAR_SEARCH_Y;
             int searchH = SIDEBAR_SEARCH_H;
             // 侧边栏本地坐标（滑动过程中 origX 与本地 x 差一个 sidebarX）
             double localX = origX - sidebarX;
-            if (mouseY >= searchY && mouseY <= searchY + searchH) {
+            if (sidebarMouseY >= searchY && sidebarMouseY <= searchY + searchH) {
                 // 「+」新建群聊按钮优先（与搜索框同一行，位置在右侧）。
                 // 不可用（功能关闭 / 服务端没装或不支持群聊）时按钮已置灰：点击**直接吞掉不响应**，
                 // 既不打开界面也不刷聊天提示（「服务端不支持」由 JOIN 后的本地系统提示说明一次）。
-                if (isMouseOverGroupAdd(localX, mouseY)) {
+                if (isMouseOverGroupAdd(localX, sidebarMouseY)) {
                     if (groupAddUsable()) openGroupCreate();
                     return true;
                 }
                 if (localX >= 1 && localX <= 2 + SIDEBAR_SEARCH_W
-                    && mouseY >= SIDEBAR_SEARCH_Y && mouseY < SIDEBAR_SEARCH_Y + SIDEBAR_SEARCH_H) {
+                    && sidebarMouseY >= SIDEBAR_SEARCH_Y && sidebarMouseY < SIDEBAR_SEARCH_Y + SIDEBAR_SEARCH_H) {
                     sidebarSearchBox.mouseClicked(click, doubleClick);
                     setFocused(sidebarSearchBox);
                     if (button == 0) setDragging(true);
@@ -2045,7 +2070,7 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
             if (sidebarSearchBox.isFocused()) setFocused(chatField);
 
             int y2 = TITLE_H + 1;
-            if (mouseY >= y2 && mouseY <= y2 + SIDEBAR_ITEM_H) {
+            if (sidebarMouseY >= y2 && sidebarMouseY <= y2 + SIDEBAR_ITEM_H) {
                 enterConversation(null); return true;
             }
             y2 += SIDEBAR_ITEM_H + 2;
@@ -2062,7 +2087,7 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
             for (SidebarRow row : rows) {
                 String name = row.name;
                 int rowH = rowHeight(row);
-                if (mouseY >= scrollY && mouseY <= scrollY + rowH && mouseY < listBottom) {
+                if (sidebarMouseY >= scrollY && sidebarMouseY <= scrollY + rowH && sidebarMouseY < listBottom) {
                     enterConversation(name);
                     return true;
                 }
@@ -2126,7 +2151,9 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
                     sidebarOpen = !sidebarOpen; sidebarAnimating = false;
                     panelX = sidebarOpen ? SIDEBAR_W : 0;
                     applySpatialPanelX();
-                    sidebarSearchBox.setX(sidebarBaseX() + 2 + SIDEBAR_SEARCH_TEXT_INSET); sidebarSearchBox.setVisible(sidebarOpen);
+                    sidebarSearchBox.setX(sidebarBaseX() + 2 + SIDEBAR_SEARCH_TEXT_INSET);
+                    sidebarSearchBox.setY(panelTop + SIDEBAR_SEARCH_TEXT_Y);
+                    sidebarSearchBox.setVisible(sidebarOpen);
                     if (!sidebarOpen && sidebarSearchBox.isFocused()) setFocused(chatField);
                     rebuildLayout();
                 } else if (sidebarAnimating) {
@@ -3012,10 +3039,10 @@ boolean selDrag = textSelection.isDragActive();
         int fillLeft = (!sidebarAnimating && sidebarOpen && pstyle == AnimationStyle.SLIDE)
             ? (isSpatialMode() ? panelX : (int)(anim * SIDEBAR_W)) : panelX;
         if (ChatBubbleClientSetup.config().blurEnabled() && panelOpacity < 0.999f && !zoom) {
-            BlurRenderer.blurPanel(g, panelOffset + fillLeft, 0, panelX + panelW - fillLeft, height);
+            BlurRenderer.blurPanel(g, panelOffset + fillLeft, panelTop, panelX + panelW - fillLeft, panelHeight);
         }
         ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.PANEL_BG),
-            fillLeft, 0, panelX + panelW - fillLeft, height, panelOpacity);
+            fillLeft, panelTop, panelX + panelW - fillLeft, panelHeight, panelOpacity);
 
         // 上下栏背景只跟开合动画（fade 终点 1.0 不透明），不乘 PANEL_OPACITY ?.3.7 起永久半透明回归
         renderTitleBar(g, mouseX, mouseY, getBarAlpha());
@@ -3075,12 +3102,16 @@ boolean selDrag = textSelection.isDragActive();
                 ? (int) ((getAnimProgress() - 1.0f) * SIDEBAR_W)
                 : (fadeSidebar ? 0 : getSidebarScreenX());
             int sidebarBase = sidebarBaseX();
-            g.getMatrices().translate(sidebarBase + sidebarOffset, 0);
+            sidebarScreenX = sidebarBase + sidebarOffset;
+            g.getMatrices().translate(sidebarScreenX, panelTop);
             // Per-element alpha (vanilla drawTexture ignores setShaderColor; the
             // sidebar fades its own textures through the alpha path)
-            renderSidebar(g, mouseX - sidebarBase - sidebarOffset, mouseY, fadeSidebar ? getAnimProgress() : 1f);
+            renderSidebar(g, mouseX - sidebarBase - sidebarOffset, mouseY - panelTop, fadeSidebar ? getAnimProgress() : 1f);
             g.getMatrices().popMatrix();
-            if (closing) sidebarSearchBox.setX(sidebarBase + 2 + SIDEBAR_SEARCH_TEXT_INSET + sidebarOffset);
+            if (closing) {
+                sidebarSearchBox.setX(sidebarBase + 2 + SIDEBAR_SEARCH_TEXT_INSET + sidebarOffset);
+                sidebarSearchBox.setY(panelTop + SIDEBAR_SEARCH_TEXT_Y);
+            }
         }
 
         g.getMatrices().pushMatrix();
@@ -3091,7 +3122,7 @@ boolean selDrag = textSelection.isDragActive();
             if (w instanceof net.minecraft.client.gui.Drawable d) d.render(g, mouseX, mouseY, delta);
         }
         // 建议框定位基 ?chatField.getScreenX()（屏幕坐标），与 input 同坐标空间渲
-        g.enableScissor(panelX, 0, panelX + panelW, height);
+        g.enableScissor(panelX, panelTop, panelX + panelW, panelTop + panelHeight);
         if (commandSuggestions != null) {
             syncSuggestionGeometry();
             commandSuggestions.render(g, mouseX, mouseY);
@@ -3358,7 +3389,7 @@ boolean selDrag = textSelection.isDragActive();
 
     @Override
     public int modalAreaY() {
-        return 0;
+        return panelTop;
     }
 
     /** 模态可用区域宽 = 聊天面板宽。 */
@@ -3369,7 +3400,7 @@ boolean selDrag = textSelection.isDragActive();
 
     @Override
     public int modalAreaH() {
-        return height;
+        return panelHeight;
     }
 
     /** 打开/替换群聊模态：先布局一次，再通知它自己初始化（聚焦输入框 / 重新拉在线玩家）。 */
@@ -5453,7 +5484,7 @@ boolean hoverCopy = mouseX >= menuX && mouseX <= menuX + CTX_W
     private void renderBottomBar(DrawContext g, int mouseX, int mouseY, float panelAlpha) {
         int a255 = (int) (255 * panelAlpha);
         int barBg = ChatBubbleTheme.alphaBlend(c().barBg(), a255);
-        g.fill(panelX, barTop, panelX + panelW, height, barBg);
+        g.fill(panelX, barTop, panelX + panelW, panelTop + panelHeight, barBg);
         ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.DIVIDER), panelX, barTop, panelW, 1, panelAlpha);
 
         int iconY = barTop + (BAR_H - ICON_S) / 2;
