@@ -12,6 +12,7 @@ import com.niuqu.chatbubble.network.ChatMetaPayload;
 import com.niuqu.chatbubble.network.ConfigSyncPayload;
 import com.niuqu.chatbubble.network.ConfigSyncV2Payload;
 import com.niuqu.chatbubble.network.HistoryPayload;
+import com.niuqu.chatbubble.compat.SpatialGuiCompat;
 import com.niuqu.chatbubble.network.MediaCapPayload;
 import com.niuqu.chatbubble.network.MediaResponsePayload;
 import com.niuqu.chatbubble.network.MediaUploadAckPayload;
@@ -622,6 +623,7 @@ public class ChatBubbleClientSetup implements ClientModInitializer {
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            SpatialGuiCompat.tick();
             lastTickMs = System.currentTimeMillis();
             // 退世界兜底：DISCONNECT 要等本地连接真正关闭（异步），没等到就在这里注销。
             cleanupChannelsAfterWorldExit(client);
