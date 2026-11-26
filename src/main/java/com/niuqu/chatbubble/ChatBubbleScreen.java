@@ -1601,11 +1601,11 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     }
 
     /**
-     * 面板高度改为屏幕 35%，宽度继续使用配置值（当前 1000 物理 / GUI scale 2
-     * = 500 逻辑），因此保留原有宽度，只缩小高度并垂直居中。
+     * 面板高度改为屏幕 80%，宽度继续使用配置值（当前 1000 物理 / GUI scale 2
+     * = 500 逻辑），因此保留原有宽度，高度改为屏幕 80%并垂直居中。
      */
     private void applySpatialPanelBounds() {
-        panelHeight = Math.max(120, Math.round(height * 0.35f));
+        panelHeight = Math.max(120, Math.round(height * 0.80f));
         panelTop = Math.max(0, (height - panelHeight) / 2);
     }
 
