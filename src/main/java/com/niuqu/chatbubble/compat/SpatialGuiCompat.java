@@ -109,6 +109,32 @@ public final class SpatialGuiCompat {
         }
     }
 
+
+    /** Whether Spatial GUI is currently rendering this exact E33Chat screen in 3D. */
+    public static boolean isSpatialScreen(Object screen) {
+        if (screen == null || !FabricLoader.getInstance().isModLoaded(SPATIAL_MOD_ID)) return false;
+        try {
+            Class<?> api = Class.forName("org.tastytrash.spatialGUI.api.SpatialGUIAPI");
+            Object active = api.getMethod("isActive").invoke(null);
+            if (Boolean.TRUE.equals(active)) {
+                return api.getMethod("getCurrentScreen").invoke(null) == screen;
+            }
+            // BEFORE_INIT may run before the API reports active; ask the same
+            // predicate Spatial GUI itself uses, but never override its on/off switch.
+            Class<?> client = Class.forName("org.tastytrash.spatialGUI.client.SpatialGUIClient");
+            Object enabled = client.getMethod("isEnabled").invoke(null);
+            if (!Boolean.TRUE.equals(enabled)) return false;
+            for (Method m : client.getMethods()) {
+                if (!m.getName().equals("shouldHookScreen") || m.getParameterCount() != 1) continue;
+                if (!m.getParameterTypes()[0].isInstance(screen)) continue;
+                return Boolean.TRUE.equals(m.invoke(null, screen));
+            }
+            return false;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private static List<String> asMutableList(Object value) {
         if (value instanceof List<?> list) return new ArrayList<>((List<String>) list);
