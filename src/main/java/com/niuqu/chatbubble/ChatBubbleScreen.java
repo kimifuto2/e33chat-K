@@ -1600,26 +1600,18 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         return Math.max(0, (width - panelW - visible) / 2);
     }
 
-    /** Spatial 3D 模式：内容整体占屏幕约 35% 高度（横 15.3:9），四周留出可见世界。 */
+    /**
+     * 恢复 Spatial 模式前的原始面板尺寸：高度铺满屏幕，宽度使用配置值
+     * （当前配置 1000 物理 / GUI scale 2 = 500 逻辑，和 538 高接近正方形）。
+     * 保留 3D 居中与侧边栏状态，但不再强制 14:9 / 35% 这类内缩比例。
+     */
     private void applySpatialPanelBounds() {
-        if (!isSpatialMode()) {
-            panelTop = 0;
-            panelHeight = height;
-            return;
-        }
-        panelHeight = Math.max(120, Math.round(height * 0.35f));
-        panelTop = Math.max(0, (height - panelHeight) / 2);
-        applySpatialPanelWidth();
+        panelTop = 0;
+        panelHeight = height;
     }
 
+    /** 原始尺寸下不再按高度重算宽度。 */
     private void applySpatialPanelWidth() {
-        if (!isSpatialMode()) return;
-        int visible = (sidebarOpen || sidebarAnimating) ? spatialSidebarVisibleWidth() : 0;
-        int maxW = Math.max(100, Math.round(width * 0.75f) - visible);
-        int landscape = Math.round(panelHeight * 15.3f / 9f);
-        // 3D 模式下面板宽度由高度和 15.3:9 决定；不能再用 max(配置宽度, 目标宽度)，
-        // 否则配置里的 500 会把 35% 高度的目标宽度吃掉，看起来比例完全没变。
-        panelW = Math.min(maxW, Math.max(100, landscape));
     }
 
     /** 只在 3D 模式下把 panelX 重算为“侧边栏 + 面板”整体居中。 */
