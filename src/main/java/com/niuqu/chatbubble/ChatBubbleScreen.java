@@ -227,6 +227,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     private EditBox quickChatInput;
     private static final int QUICK_CHAT_W = 140;
     private static boolean sidebarOpen;
+    /** Spatial 首次进入时默认展开侧栏；之后尊重玩家手动收起的状态。 */
+    private static boolean sidebarStateInitialized;
     /** 一旦确认处于 Spatial GUI 3D 模式就缓存，避免每帧走反射。 */
     private boolean spatialModeCached;
 
@@ -468,8 +470,11 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         int guiScale = (int) Math.round(minecraft.getWindow().getGuiScale());
         boolean spatial = isSpatialMode();
         if (spatial) {
-            sidebarOpen = true;
-            sidebarTargetOpen = true;
+            if (!sidebarStateInitialized) {
+                sidebarOpen = true;
+                sidebarStateInitialized = true;
+            }
+            sidebarTargetOpen = sidebarOpen;
         }
         panelW = Math.max(100, Math.min(physicalW / Math.max(1, guiScale), width));
         if (sidebarOpen) {
