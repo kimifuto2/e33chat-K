@@ -774,6 +774,13 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         return getAnimProgress(); // follow the panel's open animation
     }
 
+    private float spatialSidebarAlpha() {
+        float p = getSidebarAnimProgress();
+        if (!sidebarAnimating) return sidebarOpen ? 1f : 0f;
+        // 打开：快速淡入；关闭：二次曲线让文字先退场，只剩背景骨架滑出。
+        return sidebarTargetOpen ? 1f - (1f - p) * (1f - p) : p * p;
+    }
+
     private int getSidebarScreenX() {
         if (isSpatialMode()) return 0;
         return (int) ((getSidebarAnimProgress() - 1.0f) * SIDEBAR_W);
@@ -861,6 +868,12 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
      *  绘制与点击命中共用这一个值，滚动夹紧也用它算可见高度。 */
     private static final int SIDEBAR_LIST_TOP = (TITLE_H + 1) + SIDEBAR_ITEM_H + 2;
 
+    /** 侧边栏文字统一套用当前淡入淡出 alpha；否则 drawText 会一直保持满不透明，产生残留字。 */
+    private int sidebarTextColor(int color, float alpha) {
+        int a = Math.max(0, Math.min(255, Math.round(255f * alpha)));
+        return ChatBubbleTheme.alphaBlend(color, a);
+    }
+
     private void renderSidebar(DrawContext g, int mouseX, int mouseY, float alpha) {
         ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.SIDEBAR_BG), 0, 0, SIDEBAR_W, panelHeight, alpha);
         ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.DIVIDER), SIDEBAR_W - 1, 0, 1, panelHeight, alpha);
@@ -895,7 +908,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
                 ChatBubbleTheme.alphaBlend(c().popupHover(), searchA));
         if (sidebarSearchBox.getText().isEmpty() && !sidebarSearchBox.isFocused()) {
             g.drawText(textRenderer, Text.translatable("e33chat.sidebar.search").getString(),
-                sbx + SIDEBAR_SEARCH_TEXT_INSET, SIDEBAR_SEARCH_TEXT_Y, c().textMuted(), false);
+                sbx + SIDEBAR_SEARCH_TEXT_INSET, SIDEBAR_SEARCH_TEXT_Y,
+                sidebarTextColor(c().textMuted(), alpha), false);
         }
         // 「+」新建群聊：右对齐圆角按钮（描边 6 / 内层 5，与聊天面板其它图标按钮同一套弧度）
         // 可用性判定只有一份：groupAddUsable()（绘制置灰 / 悬停高亮 / 点击命中全走它）
@@ -913,12 +927,14 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         int nameX = 2 + SIDEBAR_ICON_S + 3;
         String publicLabel = Text.translatable("e33chat.sidebar.public").getString();
         // 两行文字的位置与世界频道行（22px）同一套公式：两行作为一组在行内居中
-        g.drawText(textRenderer, publicLabel, nameX, rowNameY(y, itemH), c().textPrimary(), false);
+        g.drawText(textRenderer, publicLabel, nameX, rowNameY(y, itemH),
+            sidebarTextColor(c().textPrimary(), alpha), false);
         ChatMessageStore.ChatMessage latestPub = ChatMessageStore.getLatestPublicMessage();
         if (latestPub != null) {
             int previewMaxW = SIDEBAR_W - nameX - 4;
             String preview = ChatMessageStore.singleLine(latestPub.content().getString());
-            g.drawText(textRenderer, ellipsize(preview, previewMaxW), nameX, rowPreviewY(y, itemH), c().textMuted(), false);
+            g.drawText(textRenderer, ellipsize(preview, previewMaxW), nameX, rowPreviewY(y, itemH),
+                sidebarTextColor(c().textMuted(), alpha), false);
         }
         y += itemH + 2;
 
@@ -941,7 +957,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
                 String noPlayers = Text.translatable("e33chat.sidebar.no_players").getString();
                 int textW = textRenderer.getWidth(noPlayers);
                 g.drawText(textRenderer, noPlayers,
-                    (SIDEBAR_W - textW) / 2, startY + 8 + iconS + 4, c().textMuted(), false);
+                    (SIDEBAR_W - textW) / 2, startY + 8 + iconS + 4,
+                    sidebarTextColor(c().textMuted(), alpha), false);
             } else {
                 // 行数每帧都可能变（上下线 / 搜索词 / 隐藏规则）：画之前先把偏移夹回
                 // [0, 上限]。越界 offset 会把首行画到可见区上方、被 scissor 裁掉半截，
@@ -1003,13 +1020,15 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
                         int maxNameW = SIDEBAR_W - rowNameX - 4 - tipW - 2;
                         // 第一行 = 名字，第二行 = 灰色预览。y 一律走共用的 rowNameY / rowPreviewY，
                         // 群聊行调用同一对方法（见 renderGroupRow），三处基线不会再各走一份。
-                        g.drawText(textRenderer, ellipsize(name, maxNameW), rowNameX, rowNameY(scrollY, rowH), c().textPrimary(), false);
+                        g.drawText(textRenderer, ellipsize(name, maxNameW), rowNameX, rowNameY(scrollY, rowH),
+                            sidebarTextColor(c().textPrimary(), alpha), false);
 
                         ChatMessageStore.ChatMessage latest = ChatMessageStore.getLatestWhisperWith(name);
                         if (latest != null) {
                             String preview = ChatMessageStore.singleLine(latest.content().getString());
                             g.drawText(textRenderer, ellipsize(preview, maxNameW), rowNameX,
-                                rowPreviewY(scrollY, rowH), c().textMuted(), false);
+                                rowPreviewY(scrollY, rowH),
+                                sidebarTextColor(c().textMuted(), alpha), false);
                         }
 
                         // 未读红点：与群聊行调用**同一个方法**（方形贴图 + 竖向脉冲 + 行右侧居中）
@@ -3108,9 +3127,10 @@ boolean selDrag = textSelection.isDragActive();
             int sidebarBase = sidebarBaseX();
             sidebarScreenX = sidebarBase + sidebarOffset;
             g.getMatrices().translate(sidebarScreenX, panelTop);
-            // Spatial 模式只做透明度淡入淡出，不做横向滑动。
+            // Spatial 模式滑动 + 淡入淡出：关闭时用二次曲线提前淡出，
+            // 避免滑到一半时文字/图标还清晰可见。
             float sidebarAlpha = spatialFade
-                ? getSidebarAnimProgress()
+                ? spatialSidebarAlpha()
                 : (fadeSidebar ? getAnimProgress() : 1f);
             renderSidebar(g, mouseX - sidebarBase - sidebarOffset, mouseY - panelTop, sidebarAlpha);
             g.getMatrices().popMatrix();
