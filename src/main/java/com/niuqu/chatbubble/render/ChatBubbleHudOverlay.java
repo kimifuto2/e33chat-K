@@ -88,7 +88,8 @@ public class ChatBubbleHudOverlay {
 
         // 公屏消息小窗：只有聊天面板关闭时才画（上面已对 currentScreen 早退，F1 也在入口早退），
         // 位置钉在聊天图标正上方、与图标左对齐，先画面板再画图标，两者不会互相遮挡
-        PublicChatOverlay.render(g, x, iconY);
+        int publicTop = PublicChatOverlay.render(g, x, iconY);
+        PinnedChatOverlay.render(g, x, publicTop);
 
         if (!cfg().hideChatIcon()) {
             drawIcon(g, x, iconY);
