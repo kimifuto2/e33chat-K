@@ -499,6 +499,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
             sidebarTargetOpen = sidebarOpen;
         }
         panelW = Math.max(100, Math.min(physicalW / Math.max(1, guiScale), width));
+        applySpatialPanelWidth();
         if (sidebarOpen) {
             panelX = SIDEBAR_W;
             sidebarAnimating = false; // sidebar is already in place; the panel's
@@ -628,6 +629,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         int guiScale = (int) Math.round(client.getWindow().getScaleFactor());
         panelW = Math.max(100, Math.min(physicalW / Math.max(1, guiScale), width));
         if (isSpatialMode()) {
+            applySpatialPanelWidth();
             applySpatialPanelX();
             if (panelX + panelW > width) panelW = width - panelX;
             applySpatialPanelX();
@@ -1586,21 +1588,21 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         return Math.max(0, (width - panelW - visible) / 2);
     }
 
+    /** Spatial 3D 模式：把面板拉成 16:9 左右的横向长条，避免 3D 平面里出现方屏/裁切。 */
+    private void applySpatialPanelWidth() {
+        if (!isSpatialMode()) return;
+        int visible = (sidebarOpen || sidebarAnimating) ? spatialSidebarVisibleWidth() : 0;
+        int available = Math.max(100, width - visible);
+        int landscape = Math.round(height * 16f / 9f);
+        panelW = Math.min(available, Math.max(panelW, landscape));
+    }
+
     /** 只在 3D 模式下把 panelX 重算为“侧边栏 + 面板”整体居中。 */
     private void applySpatialPanelX() {
         if (!isSpatialMode()) return;
         int visible = spatialSidebarVisibleWidth();
         int base = Math.max(0, (width - panelW - visible) / 2);
         panelX = base + visible;
-    }
-
-    /** Spatial GUI 3D 模式：面板从屏幕上方向下滑入；关闭时向下滑出。 */
-    private float spatialTopDownProgress() {
-        if (!isSpatialMode() || !ChatBubbleClientSetup.config().animationEnabled()) return 1.0f;
-        long elapsed = Util.getMeasuringTimeMs() - animStart;
-        float t = MathHelper.clamp((float) elapsed / ANIM_MS, 0f, 1f);
-        if (closing) return 1.0f - t * t;
-        return Animation.styleCurve(AnimationStyle.SLIDE, t);
     }
 
     private float getAnimProgress() {
@@ -2983,16 +2985,8 @@ boolean selDrag = textSelection.isDragActive();
     @Override
     public void render(DrawContext g, int mouseX, int mouseY, float delta) {
         tickSidebarAnimation();
+        applySpatialPanelWidth();
         applySpatialPanelX();
-        float spatialAnim = spatialTopDownProgress();
-        boolean spatialSlide = isSpatialMode() && spatialAnim < 1.0f;
-        if (spatialSlide) {
-            g.getMatrices().pushMatrix();
-            int dy = closing
-                ? (int) ((1.0f - spatialAnim) * height)
-                : (int) ((spatialAnim - 1.0f) * height);
-            g.getMatrices().translate(0, dy);
-        }
 
         float anim = getAnimProgress();
         AnimationStyle pstyle = AnimationStyle.parse(ChatBubbleClientSetup.config().panelAnimStyle());
@@ -3123,7 +3117,6 @@ boolean selDrag = textSelection.isDragActive();
 
         imageViewer.render(g, textRenderer, mouseX, mouseY, width, height, c());
 
-        if (spatialSlide) g.getMatrices().popMatrix();
         // Notification banner is rendered by ChatBubbleHudOverlay at z=300
     }
 
@@ -6453,8 +6446,9 @@ if (cmpLogged < 3 && quoteSenderMatches(m, owner.replySender())) {
 
     public void onClose() {
         if (ChatBubbleClientSetup.config().preserveInput()) savedInput = chatField.getText();
-        // Spatial 3D 模式：先让面板向下滑出，结束后再交还屏幕（避免横向滑出）。
-        if (!ChatBubbleClientSetup.config().animationEnabled()) {
+        // Spatial 3D 模式：不再播放 E33 自己的滑出，直接交还屏幕，
+        // 由 Spatial GUI 统一播放平面关闭动画。
+        if (isSpatialMode() || !ChatBubbleClientSetup.config().animationEnabled()) {
             client.setScreen(null); return;
         }
         if (closing) return;
