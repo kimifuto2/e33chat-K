@@ -360,6 +360,9 @@ public class ChatEmojiPanel {
     public int scroll;
     public int tab;
 
+    private boolean scrollbarDragging;
+    private int sbTrackX, sbTrackY, sbTrackH, sbThumbH, sbMaxScroll;
+
     /** Screen 注入的关闭请求钩子（播放关闭动画）；null 时直接隐藏（D07-6）。 */
     public Runnable closeRequest;
 
@@ -467,8 +470,9 @@ public class ChatEmojiPanel {
         g.disableScissor();
     }
 
-    private static void drawScrollbar(UiCanvas g, ChatBubbleTheme.Colors c,
+    private void drawScrollbar(UiCanvas g, ChatBubbleTheme.Colors c,
             int px, int pw, int cy, int ch, int totalH, int scroll, int maxScroll, float alpha) {
+        sbMaxScroll = 0;
         if (totalH <= ch || maxScroll <= 0) return;
         int trackX = px + pw - 3;
         int top = cy + 2;
@@ -477,6 +481,11 @@ public class ChatEmojiPanel {
         thumbH = Math.min(thumbH, trackH);
         int travel = trackH - thumbH;
         int thumbY = top + (travel <= 0 ? 0 : (int) ((long) scroll * travel / maxScroll));
+        sbTrackX = trackX;
+        sbTrackY = top;
+        sbTrackH = trackH;
+        sbThumbH = thumbH;
+        sbMaxScroll = maxScroll;
         int trackColor = ChatBubbleTheme.alphaBlend(c.divider(), (int) (0x55 * alpha));
         int thumbColor = ChatBubbleTheme.alphaBlend(c.scrollbar(), (int) (0xB0 * alpha));
         g.fill(trackX, top, trackX + 2, top + trackH, trackColor);
@@ -646,6 +655,46 @@ public class ChatEmojiPanel {
         drawScrollbar(g, c, px, pw, cy, ch, totalH, scroll, maxScroll, alpha);
     }
 
+    private boolean pressScrollbar(int mx, int my, int px, int pw, int cy, int ch, int totalH) {
+        if (totalH <= ch) return false;
+        int maxScroll = Math.max(0, totalH - ch + 4);
+        if (maxScroll <= 0) return false;
+        int trackX = px + pw - 3;
+        int top = cy + 2;
+        int trackH = Math.max(1, ch - 4);
+        if (mx < trackX || mx > trackX + 2 || my < top || my > top + trackH) return false;
+        int thumbH = Math.max(8, (int) ((long) trackH * trackH / totalH));
+        thumbH = Math.min(thumbH, trackH);
+        int travel = trackH - thumbH;
+        if (travel > 0) {
+            int target = my - top - thumbH / 2;
+            scroll = Mth.clamp(target * maxScroll / travel, 0, maxScroll);
+        }
+        sbTrackX = trackX;
+        sbTrackY = top;
+        sbTrackH = trackH;
+        sbThumbH = thumbH;
+        sbMaxScroll = maxScroll;
+        scrollbarDragging = true;
+        return true;
+    }
+
+    public boolean isScrollbarDragging() {
+        return scrollbarDragging;
+    }
+
+    public void dragScrollbar(int mouseY) {
+        if (!scrollbarDragging || sbMaxScroll <= 0) return;
+        int travel = sbTrackH - sbThumbH;
+        if (travel <= 0) return;
+        int target = mouseY - sbTrackY - sbThumbH / 2;
+        scroll = Mth.clamp(target * sbMaxScroll / travel, 0, sbMaxScroll);
+    }
+
+    public void endScrollbarDrag() {
+        scrollbarDragging = false;
+    }
+
     public String handleClick(int mx, int my,
             Font font, ChatBubbleTheme.Colors c,
             int panelX, int panelW, int barTop, int iconS, int pad) {
@@ -680,6 +729,11 @@ public class ChatEmojiPanel {
         }
 
         int cy = py + TAB_H + 1;
+        int ch = PANEL_H - TAB_H - 1;
+        if (!isCustom) {
+            int totalH = isKaomoji ? kaoContentHeight(KAO_COLS) : emojiContentHeight(gridCols(pw));
+            if (pressScrollbar(mx, my, px, pw, cy, ch, totalH)) return "";
+        }
         if (isKaomoji) {
             int idx = kaoIndexAt(mx, my, px, cy, pw, scroll);
             if (idx >= 0) return KAO[idx];
