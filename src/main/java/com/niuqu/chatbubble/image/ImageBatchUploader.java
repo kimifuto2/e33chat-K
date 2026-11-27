@@ -22,7 +22,7 @@ public final class ImageBatchUploader {
                     LocalImageSource.PreparedImage prep = LocalImageSource.fromFile(f);
                     if (prep == null) { fail(onFailed); return; }
                     String url = MediaClient.serverEnabled()
-                        ? MediaClient.upload(prep.bytes(), "image/png")
+                        ? MediaClient.upload(prep.bytes(), prep.contentType())
                         : null;
                     if (url == null) {
                         var cfg = ChatBubbleClientSetup.config();

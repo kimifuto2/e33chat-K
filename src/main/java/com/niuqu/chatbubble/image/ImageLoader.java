@@ -98,8 +98,8 @@ public final class ImageLoader {
         if (!e) {
             MinecraftClient.getInstance().execute(() -> {
                 TextureManager tm = MinecraftClient.getInstance().getTextureManager();
-                for (String u : CACHE.keySet()) {
-                    tm.destroyTexture(Identifier.of("e33chat", "img/" + hash(u)));
+                for (ImageEntry imgEntry : CACHE.values()) {
+                    for (Identifier id : imgEntry.textureIds()) tm.destroyTexture(id);
                 }
                 CACHE.clear();
                 LRU.clear();
@@ -149,10 +149,11 @@ public final class ImageLoader {
                 if (e == null || e.state() == ImageEntry.State.LOADING) continue;
                 it.remove();
                 CACHE.remove(url, e);
-                if (e.state() == ImageEntry.State.LOADED && e.textureId() != null) {
-                    Identifier id = e.textureId();
+                if (e.state() == ImageEntry.State.LOADED) {
+                    java.util.List<Identifier> ids = e.textureIds();
                     MinecraftClient.getInstance().execute(() -> {
-                        MinecraftClient.getInstance().getTextureManager().destroyTexture(id);
+                        TextureManager tm = MinecraftClient.getInstance().getTextureManager();
+                        for (Identifier id : ids) tm.destroyTexture(id);
                     });
                 }
                 VERSION.incrementAndGet();
@@ -290,6 +291,14 @@ public final class ImageLoader {
                     return;
                 }
             }
+            if (GifDecoder.isGif(body)) {
+                GifDecoder.DecodedGif gif = GifDecoder.decode(body, CARD_W, CARD_H);
+                if (gif != null && gif.frames().size() > 1) {
+                    uploadGif(url, entry, gif, body.length, t1 - t0);
+                    return;
+                }
+                // Single-frame/invalid GIFs fall through to the static first-frame path.
+            }
             RasterImageDecoder.DecodedImage decoded = RasterImageDecoder.decode(body);
             if (decoded == null) {
                 entry.markFailed("unsupported format");
@@ -350,6 +359,47 @@ public final class ImageLoader {
             LOGGER.info("[e33chat] image fetch {} -> exception ({}ms): {}", url, t1 - t0, t.toString());
             entry.markFailed(String.valueOf(t));
         }
+    }
+
+    private static void uploadGif(String url, ImageEntry entry,
+                                  GifDecoder.DecodedGif gif, int bytes, long fetchMs) {
+        java.util.List<NativeImage> images = new java.util.ArrayList<>(gif.frames().size());
+        java.util.List<Integer> delays = new java.util.ArrayList<>(gif.frames().size());
+        try {
+            for (GifDecoder.Frame frame : gif.frames()) {
+                images.add(RasterImageDecoder.fromBufferedImage(frame.image()));
+                delays.add(frame.delayMs());
+            }
+        } catch (Throwable t) {
+            for (NativeImage image : images) image.close();
+            entry.markFailed("gif convert: " + t);
+            LOGGER.info("[e33chat] gif fetch {} -> convert failed: {}", url, t.toString());
+            return;
+        }
+        MinecraftClient.getInstance().execute(() -> {
+            if (entry.state() != ImageEntry.State.LOADING) {
+                for (NativeImage image : images) image.close();
+                return;
+            }
+            try {
+                TextureManager tm = MinecraftClient.getInstance().getTextureManager();
+                for (Identifier old : entry.textureIds()) tm.destroyTexture(old);
+                java.util.List<Identifier> ids = new java.util.ArrayList<>(images.size());
+                for (int i = 0; i < images.size(); i++) {
+                    Identifier id = Identifier.of("e33chat", "img/" + hash(url) + "/f" + i);
+                    tm.destroyTexture(id);
+                    tm.registerTexture(id, new NativeImageBackedTexture(() -> "e33chat_gif", images.get(i)));
+                    ids.add(id);
+                }
+                entry.markLoadedFrames(ids, delays, gif.width(), gif.height());
+                LOGGER.info("[e33chat] gif upload OK {} -> {} frames {}x{} ({} bytes, {}ms)",
+                    url, ids.size(), gif.width(), gif.height(), bytes, fetchMs);
+            } catch (Throwable t) {
+                for (NativeImage image : images) image.close();
+                entry.markFailed("gif upload: " + t);
+                LOGGER.info("[e33chat] gif upload FAILED {}: {}", url, t.toString());
+            }
+        });
     }
 
     private static String hash(String url) {

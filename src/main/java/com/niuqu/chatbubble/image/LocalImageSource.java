@@ -28,7 +28,13 @@ public final class LocalImageSource {
     // an 8MB photo compresses to a few hundred KB — fast upload and download.
     public static final int MAX_EDGE = 1280;
 
-    public record PreparedImage(byte[] bytes, String fileName) {}
+    public record PreparedImage(byte[] bytes, String fileName, String contentType) {
+        public PreparedImage(byte[] bytes, String fileName) {
+            this(bytes, fileName, guessContentType(fileName, bytes));
+        }
+    }
+
+    private static final int MAX_GIF_BYTES = 4 * 1024 * 1024;
 
     private LocalImageSource() {}
 
@@ -36,6 +42,14 @@ public final class LocalImageSource {
     public static PreparedImage fromFile(File f) {
         if (f == null || !f.isFile()) return null;
         try {
+            String lower = f.getName().toLowerCase();
+            if (lower.endsWith(".gif")) {
+                byte[] raw = java.nio.file.Files.readAllBytes(f.toPath());
+                if (raw.length > 0 && raw.length <= MAX_GIF_BYTES) {
+                    return new PreparedImage(raw, sanitize(f.getName()), "image/gif");
+                }
+                return null;
+            }
             BufferedImage bi = ImageIO.read(f);
             if (bi == null) {
                 LOGGER.info("[e33chat] upload: unsupported file {}", f.getName());
@@ -81,7 +95,8 @@ public final class LocalImageSource {
         boolean jpeg = lower.endsWith(".jpg") || lower.endsWith(".jpeg");
         byte[] bytes = jpeg ? toJpeg(img) : toPng(img);
         if (bytes == null) return null;
-        return new PreparedImage(bytes, jpeg ? sanitize(name) : sanitizePng(name));
+        return new PreparedImage(bytes, jpeg ? sanitize(name) : sanitizePng(name),
+            jpeg ? "image/jpeg" : "image/png");
     }
 
     private static byte[] toPng(BufferedImage img) {
@@ -120,6 +135,16 @@ public final class LocalImageSource {
             LOGGER.debug("[e33chat] upload: jpeg encode failed: {}", t.toString());
             return null;
         }
+    }
+
+    private static String guessContentType(String name, byte[] bytes) {
+        String lower = name == null ? "" : name.toLowerCase();
+        if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (bytes != null && bytes.length >= 4
+            && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P'
+            && bytes[2] == 'N' && bytes[3] == 'G') return "image/png";
+        return "image/png";
     }
 
     private static String sanitize(String name) {
