@@ -833,9 +833,8 @@ public class ChatEmojiPanel {
                 int idx = -hit - 1;
                 List<String> recent = recentKaomoji();
                 if (idx >= 0 && idx < recent.size()) {
-                    String value = recent.get(idx);
-                    RecentEmojiStore.recordKaomoji(value);
-                    return value;
+                    // 从【常用】里点选不重排，只有从正常分类点选才把该颜文字推到最前。
+                    return recent.get(idx);
                 }
                 return null;
             }
@@ -867,9 +866,8 @@ public class ChatEmojiPanel {
                 int idx = -hit - 1;
                 List<String> recent = recentEmojis(gridCols(pw));
                 if (idx >= 0 && idx < recent.size()) {
-                    String value = recent.get(idx);
-                    RecentEmojiStore.recordEmoji(value);
-                    return value;
+                    // 从【常用】里点选不重排，只有从正常分类点选才把该表情推到最前。
+                    return recent.get(idx);
                 }
                 return null;
             }
