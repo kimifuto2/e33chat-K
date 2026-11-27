@@ -2020,7 +2020,15 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
             toggleInputEditor();
             return true;
         }
-        if (button == 0 && inputEditorOpen && handleInputEditorClick(mouseX, mouseY)) return true;
+        // 扩展输入框打开时点表情按钮：只打开/关闭表情面板，不要先把编辑器关掉。
+        if (button == 0 && inputEditorOpen && isMouseOverEmojiButton((int) mouseX, (int) mouseY)) {
+            return handleIconClick((int) mouseX, (int) mouseY);
+        }
+        // 表情面板本身也在编辑器之上：点面板内部交给表情逻辑，不能触发编辑器的“点外面关闭”。
+        boolean clickInsideEmojiPanel = emojiPanel.visible
+            && emojiPanel.isInsidePanel((int) mouseX, (int) mouseY, panelX, panelW, barTop, ICON_S, PAD);
+        if (button == 0 && inputEditorOpen && !clickInsideEmojiPanel
+            && handleInputEditorClick(mouseX, mouseY)) return true;
 
         if (button == 0 && !settingsMenu.visible && !emojiPanel.visible && !quickChatPanel.visible
                 && !searchPanel.visible && !actionMenu.visible && !actionCustom.visible
@@ -2217,6 +2225,12 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
                             if (EmoteStore.isFull()) return;
                             EmoteStore.add(f);
                         });
+                    } else if (inputEditorOpen) {
+                        int pos = Mth.clamp(inputEditorCursor, 0, inputEditorText.length());
+                        inputEditorText = inputEditorText.substring(0, pos) + emojiText
+                            + inputEditorText.substring(pos);
+                        inputEditorCursor += emojiText.length();
+                        inputEditorAnchor = inputEditorCursor;
                     } else {
                         input.insertText(emojiText);
                     }
@@ -2621,6 +2635,13 @@ boolean selDrag = textSelection.isDragActive();
             if (mx >= h.x() && mx <= h.x() + h.w() && my >= h.y() && my <= h.y() + h.h()) return h;
         }
         return null;
+    }
+
+    private boolean isMouseOverEmojiButton(int mx, int my) {
+        int sendX = panelX + panelW - PAD - ICON_S + 2;
+        int emojiX = sendX - ICON_S - 4;
+        int iconY = barTop + (BAR_H - ICON_S) / 2;
+        return mx >= emojiX && mx <= emojiX + ICON_S && my >= iconY && my <= iconY + ICON_S;
     }
 
     private boolean handleIconClick(int mx, int my) {
