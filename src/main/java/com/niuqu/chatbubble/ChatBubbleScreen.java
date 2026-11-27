@@ -670,14 +670,38 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
      * 本方法（光标前 / 光标后），两段都按这个下标换算前缀范围，选中高亮与光标不受影响。
      */
     private FormattedCharSequence formatActionPrefix(String visible, int offset) {
+        if (visible.isEmpty()) return null;
         int prefixLen = actionPrefixLength(input != null ? input.getValue() : "");
-        if (prefixLen <= 0 || offset >= prefixLen || visible.isEmpty()) return null;
-        int head = Math.min(prefixLen - offset, visible.length());
-        if (head <= 0) return null;
-        MutableComponent out = Component.literal(visible.substring(0, head))
-            .setStyle(Style.EMPTY.withColor(actionPrefixColor()));
-        if (head < visible.length()) out.append(Component.literal(visible.substring(head)));
-        return out.getVisualOrderText();
+        MutableComponent out = Component.literal("");
+        boolean changed = false;
+        int i = 0;
+        while (i < visible.length()) {
+            int cp = visible.codePointAt(i);
+            int step = Character.charCount(cp);
+            int color = isFluentEmoji(cp) ? 0xFFFFFF
+                : (offset + i < prefixLen ? actionPrefixColor() : -1);
+            int j = i + step;
+            while (j < visible.length()) {
+                int next = visible.codePointAt(j);
+                int nextColor = isFluentEmoji(next) ? 0xFFFFFF
+                    : (offset + j < prefixLen ? actionPrefixColor() : -1);
+                if (nextColor != color) break;
+                j += Character.charCount(next);
+            }
+            MutableComponent part = Component.literal(visible.substring(i, j));
+            if (color >= 0) {
+                part.setStyle(Style.EMPTY.withColor(TextColor.fromRgb(color)));
+                changed = true;
+            }
+            out.append(part);
+            i = j;
+        }
+        return changed ? out.getVisualOrderText() : null;
+    }
+
+    /** Fluent Emoji 私有区字形；位图字体是彩色的，不能被浅色主题的文字色 tint 压暗。 */
+    private static boolean isFluentEmoji(int cp) {
+        return cp >= 0xE000 && cp <= 0xE21C;
     }
 
     /** 动作前缀的强调色：主题 `nameColor` 已向强调色混合 0.85，深浅两套主题都可读。 */
@@ -5369,6 +5393,27 @@ boolean hoverCopy = mouseX >= menuX && mouseX <= menuX + CTX_W
             a -> () -> drawInputEditor(g, mouseX, mouseY, a));
     }
 
+    /** 输入框编辑弹层也用彩色 Fluent 字形：给私有区字符单独上白色样式，其余沿用 base color。 */
+    private static Component styledInputText(String text) {
+        if (text == null || text.isEmpty()) return Component.literal("");
+        MutableComponent out = Component.literal("");
+        int i = 0;
+        while (i < text.length()) {
+            int cp = text.codePointAt(i);
+            int step = Character.charCount(cp);
+            boolean emoji = isFluentEmoji(cp);
+            int j = i + step;
+            while (j < text.length() && isFluentEmoji(text.codePointAt(j)) == emoji) {
+                j += Character.charCount(text.codePointAt(j));
+            }
+            MutableComponent part = Component.literal(text.substring(i, j));
+            if (emoji) part.setStyle(Style.EMPTY.withColor(TextColor.fromRgb(0xFFFFFF)));
+            out.append(part);
+            i = j;
+        }
+        return out;
+    }
+
     private void drawInputEditor(UiCanvas g, int mouseX, int mouseY, float alpha) {
         int[] r = inputEditorRect();
         int a255 = (int) (255 * alpha);
@@ -5395,7 +5440,7 @@ boolean hoverCopy = mouseX >= menuX && mouseX <= menuX + CTX_W
                 int sx2 = contentX + font.width(l.text.substring(0, b));
                 g.fill(sx1, ly - 1, sx2, ly + font.lineHeight, ChatTextSelection.selectionBg());
             }
-            g.drawText(font, l.text, contentX, ly,
+            g.drawText(font, styledInputText(l.text), contentX, ly,
                 ChatBubbleTheme.alphaBlend(c().textPrimary(), a255), false);
         }
         if (inputEditorCursor == inputEditorAnchor) {
