@@ -386,5 +386,6 @@
   "e33chat.group.settings.transfer_done": "群主已转让",
   "e33chat.group.settings.transfer_no_response": "服务器未确认转让，请确认服务端已更新到 3.2.2+",
   "e33chat.group.settings.transfer_unsupported": "服务端未启用群主转让（需 3.2.2+）",
-  "e33chat.group.transfer_denied": "转让失败：只有群主可以把群主转让给群内成员"
+  "e33chat.group.transfer_denied": "转让失败：只有群主可以把群主转让给群内成员",
+  "e33chat.emoji.recent": "常用"
 }
