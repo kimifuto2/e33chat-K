@@ -2483,6 +2483,10 @@ TextSpan hit = (mouseY >= msgTop && mouseY <= msgBottom) ? findSelectionSpanAt(m
         lastInputDragY = click.y();
         inputDragMoved = true;
         if (imageViewer.visible) return imageViewer.mouseDragged(click, width, height);
+        if (emojiPanel.visible && emojiPanel.isScrollbarDragging()) {
+            emojiPanel.dragScrollbar((int) click.y());
+            return true;
+        }
         // 群聊模态层优先：拖拽只用于模态输入框的拖选，不能变成聊天记录的选区/滚动条拖动
         if (activeGroupModal != null) {
             activeGroupModal.ensureLayout();
@@ -2577,6 +2581,10 @@ if (quotePressPending
         inputDragMoved = false;
         inputEditorDragging = false;
         if (imageViewer.visible) return imageViewer.mouseReleased();
+        if (emojiPanel.visible && emojiPanel.isScrollbarDragging()) {
+            emojiPanel.endScrollbarDrag();
+            return true;
+        }
         // 群聊模态层优先：释放只用于模态输入框结束拖选
         if (activeGroupModal != null) {
             activeGroupModal.ensureLayout();
