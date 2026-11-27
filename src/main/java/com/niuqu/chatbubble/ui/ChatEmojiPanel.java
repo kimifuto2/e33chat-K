@@ -252,7 +252,8 @@ public class ChatEmojiPanel {
             String emoji = EMOTES[i];
             g.drawText(font, emoji,
                 ex + SLOT / 2 - font.width(emoji) / 2,
-                ey + (SLOT - font.lineHeight) / 2, com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
+                ey + (SLOT - font.lineHeight) / 2,
+                com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(0xFFFFFFFF, a255), false);
         }
         g.disableScissor();
     }
