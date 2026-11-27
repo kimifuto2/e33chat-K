@@ -15,8 +15,8 @@ public class ChatEmojiPanel {
     private static final int COLS = 9;
     private static final int SLOT = 18;
     private static final int KAO_ITEM_H = 13;
-    private static final int KAO_COLS = 2;
-    private static final int KAO_COL_W = 90;
+    private static final int KAO_COLS = 1;
+    private static final int KAO_COL_W = 162;
     private static final int EMOTE_SLOT = 26;
     private static final int EMOTE_COLS = 5;
 
@@ -124,17 +124,237 @@ public class ChatEmojiPanel {
         "\uE208", "\uE209", "\uE20A", "\uE20B", "\uE20C",
     };
 
-    private static final String[] KAO = {
-        "(｡•̀ᴗ-)✧","(๑˃̵ᴗ˂̵)و","(๑•̀ㅂ•́)و✧","(◍•ᴗ•◍)",
-        "╰(*°▽°*)╯","(≧∇≦)ﾉ","(＾▽＾)","✧٩(ˊωˋ*)و✧",
-        "ฅ^•ﻌ•^ฅ","(•ω•)","(￣▽￣*)","(⌒▽⌒)☆",
-        "(o゜▽゜)o☆","＼(￣▽￣)／","(◔◡◔)","／(=✪ x ✪=)＼",
-        "¯\\_(ツ)_/¯","(ー_ー゛)","(￢_￢)","(¬_¬)",
-        "(⇀‸↼‶)","(｡ŏ_ŏ)","(・∀・)","_(:з」∠)_",
-        "(╯°□°）╯︵ ┻━┻","(´;ω;｀)","Σ(°△°|||)","(◎ロ◎)",
-        "(∪.∪ )...zzz",
+    // Kaomoji list curated from https://emoticon.io/kaomoji (183 faces, 20 categories).
+    private static final int KAO_HEADER_H = 18;
+    private static final String[] KAO_CATEGORY_NAMES = {
+        "\u5f00\u5fc3",
+        "\u96be\u8fc7",
+        "\u559c\u6b22",
+        "\u751f\u6c14",
+        "\u53ef\u7231",
+        "\u732b\u732b",
+        "\u644a\u624b",
+        "\u60ca\u8bb6",
+        "\u54ed\u6ce3",
+        "\u5174\u594b",
+        "\u7591\u60d1",
+        "\u718a\u718a",
+        "\u72d7\u72d7",
+        "\u6380\u684c",
+        "\u5acc\u5f03",
+        "\u97f3\u4e50",
+        "\u9b54\u6cd5",
+        "\u6218\u6597",
+        "\u62b1\u62b1",
+        "\u8df3\u821e"
     };
-
+    private static final int[] KAO_CATEGORY_START = {0, 13, 19, 30, 41, 56, 68, 74, 84, 94, 102, 112, 122, 129, 136, 144, 151, 158, 165, 173};
+    private static final int[] KAO_CATEGORY_COUNT = {13, 6, 11, 11, 15, 12, 6, 10, 10, 8, 10, 10, 7, 7, 8, 7, 7, 7, 8, 10};
+    private static final String[] KAO = {
+        // happy (13)
+        "(\u25d5\u203f\u25d5)",
+        "(\uff61\u25d5\u203f\u25d5\uff61)",
+        "(\u25e0\u203f\u25e0)",
+        "(\u25e0\u203f\u25e0\u273f)",
+        "(\u30ce\u25d5\u30ee\u25d5)\u30ce",
+        "(\u25d5\u203f\u25d5)\u2661",
+        "(\u2312\u203f\u2312)",
+        "(\u2727\u03c9\u2727)",
+        "(\u2267\u25e1\u2266)",
+        "(^\u25bd^)",
+        "(\u25cf\u00b4\u03c9\uff40\u25cf)",
+        "(\uff3e\u25bd\uff3e)",
+        "(\u25cd\u2022\u1d17\u2022\u25cd)",
+        // sad (6)
+        "(\u00b4\u30fb\u03c9\u30fb`)",
+        "(\u25de\u2038\u25df)",
+        "(\u00b4;\ufe35;`)",
+        "(\u256f\ufe35\u2570,)",
+        "(\u4e2a_\u4e2a)",
+        "(\u3063- \u2038 \u2013 \u03c2)",
+        // love (11)
+        "(\u2661\u00b0\u25bd\u00b0\u2661)",
+        "(\uff61\u2665\u203f\u2665\uff61)",
+        "(\u273f\u25e0\u203f\u25e0)",
+        "(\u00b4\u2200\uff40)\u2661",
+        "(*^3^)/~\u2661",
+        "(\u00b4,,\u2022\u03c9\u2022,,)\u2661",
+        "\u2661(\u25e1\u203f\u25e1)",
+        "(\u0254\u02c6 \u00b3(\u02c6\u2323\u02c6c)",
+        "(\u2665\u03c9\u2665*)",
+        "(\u706c\u2665\u03c9\u2665\u706c)",
+        "(\u00b4\u03b5\uff40 )\u2661",
+        // angry (11)
+        "(\u256c \u00d2\ufe4f\u00d3)",
+        "(\u30ce\u0ca0\u76ca\u0ca0)\u30ce",
+        "(\u256c\u2256_\u2256)",
+        "(\u0e07'\u0300-'\u0301)\u0e07",
+        "(\u21c0\u2038\u21bc\u2036)",
+        "(\u251b\u25c9\u0414\u25c9)\u251b",
+        "(\u15d2\u15e3\u15d5)\u055e",
+        "\u0449(\u309d\u0414)\u0449",
+        "(\u2021\u25bc\u76ca\u25bc)",
+        "(\u2256_\u2256 )",
+        "(\u2580\u033f\u0139\u032f\u2580\u033f \u033f)",
+        // cute (15)
+        "(\u25d5\u1d17\u25d5\u273f)",
+        "(\u3002\u25d5\u203f\u25d5\u3002)",
+        "(\u25e0\u1d17\u25e0\u273f)",
+        "(\u2267\u25e1\u2266) \u2661",
+        "(\u273f\u2579\u25e1\u2579)",
+        "(\u25d5\u203f\u25d5\u273f)",
+        "(\u2022\u1d17\u2022\u2741)",
+        "(\u00b4\ua4b3`)\u2661",
+        "(\u1d54\u1d25\u1d54)",
+        "(\u25d5\u1d25\u25d5)",
+        "\u2661(\u02c6\u203f\u02c6)\u2661",
+        "(\u25cd\u2022\u1d17\u2022\u25cd)\u2764",
+        "(\u2040\u15e2\u2040)",
+        "(\ua20d\u1d17\ua20d)",
+        "(\u273f \u2665\u203f\u2665)",
+        // cat (12)
+        "(=^\u30fb^=)",
+        "(=^\uff65\uff6a\uff65^=)",
+        "(=\u2460\u03c9\u2460=)",
+        "(=\u2180\u03c9\u2180=)",
+        "(=^-\u03c9-^=)",
+        "(=^\u2025^=)",
+        "\u2093\u02da. \u029a(=^\u30fb\u03c9\u30fb^=)\u025e .\u02da\u2093",
+        "(^\u30fbo\u30fb^)",
+        "(=^-^=)",
+        "(=\uff40\u03c9\u00b4=)",
+        "(=^\u30fb\u03c9\u30fb^=)",
+        "\u3147\u3145\u3147",
+        // shrug (6)
+        "\u256e(\u256f_\u2570)\u256d",
+        "\u256e(\u2500\u25bd\u2500)\u256d",
+        "\u256e(\u256f\u2200\u2570)\u256d",
+        "\u2510(\u00b4\u2200\uff40)\u250c",
+        "\u2510(\u00b4\u0434`)\u250c",
+        "\u256e(\u2032\uff5e\u2035\u301e)\u256d",
+        // surprised (10)
+        "(\u2299_\u2299)",
+        "(\u00b0o\u00b0)",
+        "(\u2609_\u2609)",
+        "\u03a3(\u00b0\u25b3\u00b0|||)",
+        "(((( ;\u00b0\u0414\u00b0))))",
+        "(\u2299\u02cd\u2299)",
+        "(\u00b0\u30ed\u00b0)",
+        "(\u00b0\u25b3\u00b0)",
+        "(;\u309c\u25cb\u309c)",
+        "w(\u00b0o\u00b0)w",
+        // crying (10)
+        "(\u2565_\u2565)",
+        "(;\u00b4\u0f0e\u0eb6\u0414\u0f0e\u0eb6`)",
+        "(\u0ca5\ufe4f\u0ca5)",
+        "(\u30ce\u0414`)\u30fb\u309c\u30fb\u3002",
+        "(;\u03c9;)",
+        "(\u00b4;\u03c9;`)",
+        "(\u2565\u11ba\u2565;)",
+        "\u3002\u309a(\u309a\u00b4\u0414`\u309a)\u309a\u3002",
+        "( ;\u2200;)",
+        "(;\u00b4\u03c1`)",
+        // excited (8)
+        "\u0669(\u25d5\u203f\u25d5\uff61)\u06f6",
+        "(\uff89\u25d5\u30ee\u25d5)\uff89*:\u30fb\uff9f\u2727",
+        "\u2606*:.\uff61.o(\u2267\u25bd\u2266)o.\uff61.:*\u2606",
+        "(\u30ce\u2267\u2200\u2266)\u30ce",
+        "\uff3c(\u25ceo\u25ce)\uff0f",
+        "(\u2605\u03c9\u2605)",
+        "(\u3063\u02d8\u03c9\u02d8\u03c2)",
+        "\u30fd(\u2661\u203f\u2661)\u30ce",
+        // confused (10)
+        "(\u2299_\u2609)",
+        "(\u30fb\u30fb?)",
+        "(\u25ce_\u25ce;)",
+        "(?_?)",
+        "(\u2022\u0e34_\u2022\u0e34)?",
+        "(\u00b4-\u03c9-`)",
+        "(@_@)",
+        "(\u309c-\u309c)",
+        "(\u00ac\u203f\u00ac )",
+        "(=\u03c9=;)",
+        // bear (10)
+        "\u0295\u2022\u1d25\u2022\u0294",
+        "\u0295 \u2022\u0301\u0608\u2022\u0300 \u208e",
+        "\u0295\u00b4\u2022\u1d25\u2022`\u0294",
+        "\u0295 \u00b7\u1d25\u00b7\u0294",
+        "\u0295\u2022\u032b\u0361\u2022\u0294",
+        "\u0295\u00b7\u1d25\u00b7\u0294",
+        "\u0295 \ua20d\u1d25\ua20d\u0294",
+        "\u0295\u2609\u1d25\u2609\u0294",
+        "(\uffe3(\uff74)\uffe3)",
+        "\u0295\u2192\u1d25\u2190\u0294",
+        // dog (7)
+        "\u222a\u30fb\u03c9\u30fb\u222a",
+        "\u222a \u033f\u2013\u22cf \u033f\u2013\u222a",
+        "V\u25cf\u1d25\u25cfV",
+        "U\u30fb\ufecc\u30fbU",
+        "\u25bd\u30fb\u03c9\u30fb\u25bd",
+        "U\u30fb\u1d25\u30fbU",
+        "(\u25d5\u1d25\u25d5\u028b)",
+        // tableflip (7)
+        "(\u256f\u00b0\u25a1\u00b0)\u256f\ufe35 \u253b\u2501\u253b",
+        "\u252c\u2500\u252c\u30ce( \u00ba _ \u00ba\u30ce)",
+        "(\u256f\u2035\u25a1\u2032)\u256f\ufe35\u253b\u2501\u253b",
+        "(\u30ce\u0ca0\u76ca\u0ca0)\u30ce\u5f61\u253b\u2501\u253b",
+        "\u253b\u2501\u253b \ufe35\u30fd(`\u0414\u00b4)\uff89\ufe35 \u253b\u2501\u253b",
+        "(\u251b\u25c9\u0414\u25c9)\u251b\u5f61\u253b\u2501\u253b",
+        "(\uff89\u00b4\uff65\u03c9\uff65)\uff89 \uff90 \u253b\u2501\u253b",
+        // disapproval (8)
+        "\u0ca0_\u0ca0",
+        "\u0ca0\u256d\u256e\u0ca0",
+        "\u0ca0\u203f\u0ca0",
+        "(\u0ca0_\u0ca0)",
+        "\u0ca0\u2323\u0ca0",
+        "( \u0360\u00b0 \u035f\u0296 \u0361\u00b0)",
+        "(\u00ac_\u00ac)",
+        "(\ub208_\ub208)",
+        // music (7)
+        "\u266a\u266b\u266a",
+        "\u266a(\u00b4\u03b5` )",
+        "\u266a\u30fd( \u2312o\u2312)\u4eba(\u2312-\u2312 )v \u266a",
+        "(\u30ce\u2267\u2200\u2266)\u30ce \u2025\u2026\u2501\u2501\u2501\u2605",
+        "\u266a\u266c((d\u2312\u03c9\u2312b))\u266c\u266a",
+        "d(^_^)b",
+        "\u266c\u2669\u266b\u266a\u263b",
+        // magic (7)
+        "(\u2229\uff40-\u00b4)\u2283\u2501\u2606\uff9f.*\u30fb\uff61\uff9f",
+        "(\u30ce\u00b0\u2200\u00b0)\u30ce\u2312\u30fb*:.\uff61. .\uff61.:*\u30fb\u309c\uff9f\u30fb*",
+        "\u2606.\u3002.:*(\u2312\u2207\u2312*).\u3002.:*\u2606",
+        "\u2727*\u3002\u0669(\u02ca\u15dc\u02cb*)\u0648\u2727*\u3002",
+        "(\uff89\u00b4\u30ee`)\uff89*: \u30fb\uff9f\u2727",
+        "\u2282(\u25c9\u203f\u25c9)\u3064",
+        "\u2501\u2501\u2501\u2501\u2501\u2501(\u309a\u2200\u309a)\u2501\u2501\u2501\u2501\u2501\u2501",
+        // fight (7)
+        "(\u0e07 \u2022\u0300_\u2022\u0301)\u0e07",
+        "(\u0e07 \u0360\u00b0 \u035f\u0296 \u0361\u00b0)\u0e07",
+        "(\u1557 \u0360\u00b0 \u0296\u032f \u0360\u00b0 )\u1557",
+        "\u1566(\u00f2_\u00f3\u02c7)\u1564",
+        "(\u00f2_\u00f3\u02c7)",
+        "\u255a(\u0ca0_\u0ca0)=\u2510",
+        "(\u2022\u0300\u1d17\u2022\u0301)\u0648 \u0311\u0311",
+        // hug (8)
+        "(\u3064\u25d5\u0c6a\u25d5)\u3064",
+        "(\u3065\uffe3 \u00b3\uffe3)\u3065",
+        "\u0f3c \u3064 \u25d5_\u25d5 \u0f3d\u3064",
+        "(\u3063\u02d8\u0329\u256d\u256e\u02d8\u0329)\u3063",
+        "\u2282(\u30fb\u25bd\u30fb\u2282)",
+        "\u2282(\u00b4\u30fb\u03c9\u30fb\uff40\u2282)",
+        "(o\u00b4\u2200`o)",
+        "(\u2283\uff61\u2022\u0301\u203f\u2022\u0300\uff61)\u2283",
+        // dance (10)
+        "\u1555( \u141b )\u1557",
+        "\u250c(\u2605\uff4f\u2606)\u2518",
+        "\u266a\u250c|\u2235|\u2518\u266a",
+        "\u2514(\uff3e\uff3e)\u2510",
+        "\u250c(\u30fb\u3002\u30fb)\u2518\u266a",
+        "(\u30ce^_^)\u30ce",
+        "\u266a(\u250c\u30fb\u3002\u30fb)\u250c",
+        "\u301c(\ua4aa\ua4b3\ua4aa)\u301c",
+        "(~\u203e\u25bf\u203e)~",
+        "~(\u02d8\u25be\u02d8~)",
+    };
     public boolean visible;
     public int scroll;
     public int tab;
@@ -323,29 +543,74 @@ public class ChatEmojiPanel {
         g.disableScissor();
     }
 
+    private static int kaoContentHeight(int cols) {
+        int h = 0;
+        for (int s = 0; s < KAO_CATEGORY_START.length; s++) {
+            h += KAO_HEADER_H;
+            h += ((KAO_CATEGORY_COUNT[s] + cols - 1) / cols) * KAO_ITEM_H;
+        }
+        return h + 4;
+    }
+
+    private static int kaoIndexAt(int mx, int my, int px, int cy, int pw, int scroll) {
+        int cols = KAO_COLS;
+        int colW = (pw - 8) / cols;
+        int y = cy + 2 - scroll;
+        for (int s = 0; s < KAO_CATEGORY_START.length; s++) {
+            y += KAO_HEADER_H;
+            for (int j = 0; j < KAO_CATEGORY_COUNT[s]; j++) {
+                int ex = px + 4 + (j % cols) * colW;
+                int ey = y + (j / cols) * KAO_ITEM_H;
+                if (mx >= ex && mx <= ex + colW - 1 && my >= ey && my <= ey + KAO_ITEM_H - 1) {
+                    return KAO_CATEGORY_START[s] + j;
+                }
+            }
+            y += ((KAO_CATEGORY_COUNT[s] + cols - 1) / cols) * KAO_ITEM_H;
+        }
+        return -1;
+    }
+
     private void renderKaomojiList(DrawContext g, int mouseX, int mouseY,
             TextRenderer font, ChatBubbleTheme.Colors c,
             int px, int cy, int pw, int ch, float alpha) {
         int a255 = (int) (255 * alpha);
         int kCols = KAO_COLS;
         int kColW = (pw - 8) / kCols;
-        int totalH = ((KAO.length + kCols - 1) / kCols) * KAO_ITEM_H + 4;
+        int totalH = kaoContentHeight(kCols);
         int maxScroll = Math.max(0, totalH - ch + 4);
         scroll = MathHelper.clamp(scroll, 0, maxScroll);
 
         g.enableScissor(px + 1, cy + 1, px + pw - 1, cy + ch - 1);
-        int sy = cy + 2 - scroll;
-        for (int i = 0; i < KAO.length; i++) {
-            int col = i % kCols;
-            int row = i / kCols;
-            int ex = px + 4 + col * kColW;
-            int ey = sy + row * KAO_ITEM_H;
-            if (ey + KAO_ITEM_H <= cy || ey >= cy + ch) continue;
-            if (mouseX >= ex && mouseX <= ex + kColW - 1
-                && mouseY >= ey && mouseY <= ey + KAO_ITEM_H - 1)
-                com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, ex, ey, ex + (kColW - 1), ey + (KAO_ITEM_H - 1), 4f, com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), (int)(255 * alpha)));
-            g.drawText(font, KAO[i],
-                ex + 2, ey + (KAO_ITEM_H - font.fontHeight) / 2, com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
+        int y = cy + 2 - scroll;
+        for (int s = 0; s < KAO_CATEGORY_START.length; s++) {
+            if (y + KAO_HEADER_H > cy && y < cy + ch) {
+                String title = KAO_CATEGORY_NAMES[s];
+                int ty = y + (KAO_HEADER_H - font.fontHeight) / 2;
+                g.drawText(font, title, px + 6, ty,
+                    com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textSecondary(), a255), false);
+                int lineX = px + 6 + font.getWidth(title) + 6;
+                int lineY = y + KAO_HEADER_H / 2;
+                if (lineX < px + pw - 6) {
+                    g.fill(lineX, lineY, px + pw - 6, lineY + 1,
+                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.divider(), a255));
+                }
+            }
+            y += KAO_HEADER_H;
+            for (int j = 0; j < KAO_CATEGORY_COUNT[s]; j++) {
+                int ex = px + 4 + (j % kCols) * kColW;
+                int ey = y + (j / kCols) * KAO_ITEM_H;
+                if (ey + KAO_ITEM_H <= cy || ey >= cy + ch) continue;
+                if (mouseX >= ex && mouseX <= ex + kColW - 1
+                    && mouseY >= ey && mouseY <= ey + KAO_ITEM_H - 1) {
+                    com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, ex, ey,
+                        ex + kColW - 1, ey + KAO_ITEM_H - 1, 4f,
+                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), a255));
+                }
+                g.drawText(font, KAO[KAO_CATEGORY_START[s] + j],
+                    ex + 2, ey + (KAO_ITEM_H - font.fontHeight) / 2,
+                    com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
+            }
+            y += ((KAO_CATEGORY_COUNT[s] + kCols - 1) / kCols) * KAO_ITEM_H;
         }
         g.disableScissor();
     }
@@ -385,11 +650,8 @@ public class ChatEmojiPanel {
 
         int cy = py + TAB_H + 1;
         if (isKaomoji) {
-            int cw = (pw - 8) / KAO_COLS;
-            int col = (mx - px - 4) / cw;
-            int row = (my - cy - 2 + scroll) / KAO_ITEM_H;
-            int idx = row * KAO_COLS + col;
-            if (idx >= 0 && idx < KAO.length) return KAO[idx];
+            int idx = kaoIndexAt(mx, my, px, cy, pw, scroll);
+            if (idx >= 0) return KAO[idx];
         } else if (isCustom) {
             int cols = Math.max(1, (pw - 8) / EMOTE_SLOT);
             java.util.List<java.io.File> emotes = EmoteStore.list();
@@ -420,7 +682,7 @@ public class ChatEmojiPanel {
         boolean isCustom = tab == 2;
         int totalH;
         if (isKaomoji) {
-            totalH = ((KAO.length + KAO_COLS - 1) / KAO_COLS) * KAO_ITEM_H + 4;
+            totalH = kaoContentHeight(KAO_COLS);
         } else if (isCustom) {
             int cols = Math.max(1, (EMOTE_COLS * EMOTE_SLOT + 8 - 8) / EMOTE_SLOT);
             int n = EmoteStore.list().size() + 1;
