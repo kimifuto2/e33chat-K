@@ -15,8 +15,8 @@ public class ChatEmojiPanel {
     private static final int COLS = 9;
     private static final int SLOT = 18;
     private static final int KAO_ITEM_H = 13;
-    private static final int KAO_COLS = 1;
-    private static final int KAO_COL_W = 162;
+    private static final int KAO_COLS = 2;
+    private static final int KAO_COL_W = 90;
     private static final int EMOTE_SLOT = 26;
     private static final int EMOTE_COLS = 5;
 
@@ -466,6 +466,22 @@ public class ChatEmojiPanel {
         g.disableScissor();
     }
 
+    private static void drawScrollbar(DrawContext g, ChatBubbleTheme.Colors c,
+            int px, int pw, int cy, int ch, int totalH, int scroll, int maxScroll, float alpha) {
+        if (totalH <= ch || maxScroll <= 0) return;
+        int trackX = px + pw - 3;
+        int top = cy + 2;
+        int trackH = Math.max(1, ch - 4);
+        int thumbH = Math.max(8, (int) ((long) trackH * trackH / totalH));
+        thumbH = Math.min(thumbH, trackH);
+        int travel = trackH - thumbH;
+        int thumbY = top + (travel <= 0 ? 0 : (int) ((long) scroll * travel / maxScroll));
+        int trackColor = ChatBubbleTheme.alphaBlend(c.divider(), (int) (0x55 * alpha));
+        int thumbColor = ChatBubbleTheme.alphaBlend(c.scrollbar(), (int) (0xB0 * alpha));
+        g.fill(trackX, top, trackX + 2, top + trackH, trackColor);
+        g.fill(trackX, thumbY, trackX + 2, thumbY + thumbH, thumbColor);
+    }
+
     private static int emojiContentHeight(int cols) {
         int h = 0;
         for (int s = 0; s < CATEGORY_START.length; s++) {
@@ -541,6 +557,7 @@ public class ChatEmojiPanel {
             y += rows * SLOT;
         }
         g.disableScissor();
+        drawScrollbar(g, c, px, pw, cy, ch, totalH, scroll, maxScroll, alpha);
     }
 
     private static int kaoContentHeight(int cols) {
@@ -606,13 +623,27 @@ public class ChatEmojiPanel {
                         ex + kColW - 1, ey + KAO_ITEM_H - 1, 4f,
                         com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), a255));
                 }
-                g.drawText(font, KAO[KAO_CATEGORY_START[s] + j],
-                    ex + 2, ey + (KAO_ITEM_H - font.fontHeight) / 2,
-                    com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
+                String kao = KAO[KAO_CATEGORY_START[s] + j];
+                int textW = font.getWidth(kao);
+                int ty = ey + (KAO_ITEM_H - font.fontHeight) / 2;
+                float fit = Math.min(1f, (kColW - 4) / (float) Math.max(1, textW));
+                if (fit < 0.999f) {
+                    var m = g.getMatrices();
+                    m.pushMatrix();
+                    m.translate(ex + 2, ty);
+                    m.scale(fit, 1f);
+                    g.drawText(font, kao, 0, 0,
+                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
+                    m.popMatrix();
+                } else {
+                    g.drawText(font, kao, ex + 2, ty,
+                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
+                }
             }
             y += ((KAO_CATEGORY_COUNT[s] + kCols - 1) / kCols) * KAO_ITEM_H;
         }
         g.disableScissor();
+        drawScrollbar(g, c, px, pw, cy, ch, totalH, scroll, maxScroll, alpha);
     }
 
     public String handleClick(int mx, int my,
