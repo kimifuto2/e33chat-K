@@ -3,6 +3,7 @@ import com.niuqu.chatbubble.texture.UiTextureManager;
 import com.niuqu.chatbubble.texture.ColoredTextureRenderer;
 import com.niuqu.chatbubble.render.ChatBubbleTheme;
 import com.niuqu.chatbubble.ChatBubbleScreen;
+import com.niuqu.chatbubble.store.RecentEmojiStore;
 
 import net.minecraft.client.gui.Font;
 import com.niuqu.chatbubble.render.UiCanvas;
@@ -10,11 +11,15 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 
+import java.util.List;
+
 public class ChatEmojiPanel {
     private static final int PANEL_H = 132;
     private static final int TAB_H = 18;
     private static final int COLS = 9;
     private static final int SLOT = 18;
+    private static final int EMOJI_RECENT_MAX = 18;
+    private static final int KAO_RECENT_MAX = 10;
     private static final int KAO_ITEM_H = 13;
     private static final int KAO_COLS = 2;
     private static final int KAO_COL_W = 90;
@@ -492,8 +497,16 @@ public class ChatEmojiPanel {
         g.fill(trackX, thumbY, trackX + 2, thumbY + thumbH, thumbColor);
     }
 
+    private static List<String> recentEmojis(int cols) {
+        List<String> all = RecentEmojiStore.emoji();
+        int limit = Math.min(EMOJI_RECENT_MAX, Math.max(1, cols) * 2);
+        return all.size() > limit ? all.subList(0, limit) : all;
+    }
+
     private static int emojiContentHeight(int cols) {
-        int h = 0;
+        int h = HEADER_H;
+        int recent = recentEmojis(cols).size();
+        h += ((recent + cols - 1) / cols) * SLOT;
         for (int s = 0; s < CATEGORY_START.length; s++) {
             h += HEADER_H;
             h += ((CATEGORY_COUNT[s] + cols - 1) / cols) * SLOT;
@@ -504,9 +517,18 @@ public class ChatEmojiPanel {
     private static int emojiIndexAt(int mx, int my, int px, int cy, int pw, int scroll) {
         int cols = gridCols(pw);
         int y = cy + 2 - scroll;
+        y += HEADER_H;
+        List<String> recent = recentEmojis(cols);
+        for (int j = 0; j < recent.size(); j++) {
+            int ex = px + 4 + (j % cols) * SLOT;
+            int ey = y + (j / cols) * SLOT;
+            if (mx >= ex && mx <= ex + SLOT - 1 && my >= ey && my <= ey + SLOT - 1) {
+                return -(j + 1);
+            }
+        }
+        y += ((recent.size() + cols - 1) / cols) * SLOT;
         for (int s = 0; s < CATEGORY_START.length; s++) {
             y += HEADER_H;
-            int rows = (CATEGORY_COUNT[s] + cols - 1) / cols;
             for (int j = 0; j < CATEGORY_COUNT[s]; j++) {
                 int ex = px + 4 + (j % cols) * SLOT;
                 int ey = y + (j / cols) * SLOT;
@@ -514,9 +536,9 @@ public class ChatEmojiPanel {
                     return CATEGORY_START[s] + j;
                 }
             }
-            y += rows * SLOT;
+            y += ((CATEGORY_COUNT[s] + cols - 1) / cols) * SLOT;
         }
-        return -1;
+        return Integer.MIN_VALUE;
     }
 
     private void renderEmojiGrid(UiCanvas g, int mouseX, int mouseY,
@@ -529,6 +551,28 @@ public class ChatEmojiPanel {
 
         g.enableScissor(px + 1, cy + 1, px + pw - 1, cy + ch - 1);
         int y = cy + 2 - scroll;
+        String recentTitle = Component.translatable("e33chat.emoji.recent").getString();
+        if (y + HEADER_H > cy && y < cy + ch) {
+            int ty = y + (HEADER_H - font.lineHeight) / 2;
+            g.drawText(font, recentTitle, px + 6, ty,
+                com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textSecondary(), a255), false);
+            int lineX = px + 6 + font.width(recentTitle) + 6;
+            int lineY = y + HEADER_H / 2;
+            if (lineX < px + pw - 6) {
+                g.fill(lineX, lineY, px + pw - 6, lineY + 1,
+                    com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.divider(), a255));
+            }
+        }
+        y += HEADER_H;
+        List<String> recent = recentEmojis(cols);
+        for (int j = 0; j < recent.size(); j++) {
+            int ex = px + 4 + (j % cols) * SLOT;
+            int ey = y + (j / cols) * SLOT;
+            if (ey + SLOT <= cy || ey >= cy + ch) continue;
+            String emoji = recent.get(j);
+            drawEmojiCell(g, mouseX, mouseY, font, c, ex, ey, emoji, alpha, a255);
+        }
+        y += ((recent.size() + cols - 1) / cols) * SLOT;
         for (int s = 0; s < CATEGORY_START.length; s++) {
             if (y + HEADER_H > cy && y < cy + ch) {
                 String title = CATEGORY_NAMES[s];
@@ -543,34 +587,45 @@ public class ChatEmojiPanel {
                 }
             }
             y += HEADER_H;
-            int rows = (CATEGORY_COUNT[s] + cols - 1) / cols;
             for (int j = 0; j < CATEGORY_COUNT[s]; j++) {
                 int ex = px + 4 + (j % cols) * SLOT;
                 int ey = y + (j / cols) * SLOT;
                 if (ey + SLOT <= cy || ey >= cy + ch) continue;
-                String emoji = EMOTES[CATEGORY_START[s] + j];
-                int gw = font.width(emoji);
-                int gh = font.lineHeight;
-                int gx = ex + (SLOT - gw) / 2;
-                int gy = ey + (SLOT - gh) / 2;
-                boolean hover = mouseX >= ex && mouseX <= ex + SLOT - 1
-                    && mouseY >= ey && mouseY <= ey + SLOT - 1;
-                if (hover) {
-                    com.niuqu.chatbubble.render.RoundRectRenderer.fill(g,
-                        gx - 2, gy - 2, gx + gw + 2, gy + gh + 2, 4f,
-                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), a255));
-                }
-                g.drawText(font, emoji, gx, gy + 1,
-                    com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(0xFFFFFFFF, a255), false);
+                drawEmojiCell(g, mouseX, mouseY, font, c, ex, ey,
+                    EMOTES[CATEGORY_START[s] + j], alpha, a255);
             }
-            y += rows * SLOT;
+            y += ((CATEGORY_COUNT[s] + cols - 1) / cols) * SLOT;
         }
         g.disableScissor();
         drawScrollbar(g, c, px, pw, cy, ch, totalH, scroll, maxScroll, alpha);
     }
 
+    private void drawEmojiCell(UiCanvas g, int mouseX, int mouseY, Font font,
+            ChatBubbleTheme.Colors c, int ex, int ey, String emoji, float alpha, int a255) {
+        int gw = font.width(emoji);
+        int gh = font.lineHeight;
+        int gx = ex + (SLOT - gw) / 2;
+        int gy = ey + (SLOT - gh) / 2;
+        boolean hover = mouseX >= ex && mouseX <= ex + SLOT - 1
+            && mouseY >= ey && mouseY <= ey + SLOT - 1;
+        if (hover) {
+            com.niuqu.chatbubble.render.RoundRectRenderer.fill(g,
+                gx - 2, gy - 2, gx + gw + 2, gy + gh + 2, 4f,
+                com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), (int) (255 * alpha)));
+        }
+        g.drawText(font, emoji, gx, gy + 1,
+            com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(0xFFFFFFFF, a255), false);
+    }
+
+    private static List<String> recentKaomoji() {
+        List<String> all = RecentEmojiStore.kaomoji();
+        return all.size() > KAO_RECENT_MAX ? all.subList(0, KAO_RECENT_MAX) : all;
+    }
+
     private static int kaoContentHeight(int cols) {
-        int h = 0;
+        int h = KAO_HEADER_H;
+        int recent = recentKaomoji().size();
+        h += ((recent + cols - 1) / cols) * KAO_ITEM_H;
         for (int s = 0; s < KAO_CATEGORY_START.length; s++) {
             h += KAO_HEADER_H;
             h += ((KAO_CATEGORY_COUNT[s] + cols - 1) / cols) * KAO_ITEM_H;
@@ -582,6 +637,16 @@ public class ChatEmojiPanel {
         int cols = KAO_COLS;
         int colW = (pw - 8) / cols;
         int y = cy + 2 - scroll;
+        y += KAO_HEADER_H;
+        List<String> recent = recentKaomoji();
+        for (int j = 0; j < recent.size(); j++) {
+            int ex = px + 4 + (j % cols) * colW;
+            int ey = y + (j / cols) * KAO_ITEM_H;
+            if (mx >= ex && mx <= ex + colW - 1 && my >= ey && my <= ey + KAO_ITEM_H - 1) {
+                return -(j + 1);
+            }
+        }
+        y += ((recent.size() + cols - 1) / cols) * KAO_ITEM_H;
         for (int s = 0; s < KAO_CATEGORY_START.length; s++) {
             y += KAO_HEADER_H;
             for (int j = 0; j < KAO_CATEGORY_COUNT[s]; j++) {
@@ -593,7 +658,7 @@ public class ChatEmojiPanel {
             }
             y += ((KAO_CATEGORY_COUNT[s] + cols - 1) / cols) * KAO_ITEM_H;
         }
-        return -1;
+        return Integer.MIN_VALUE;
     }
 
     private void renderKaomojiList(UiCanvas g, int mouseX, int mouseY,
@@ -608,6 +673,27 @@ public class ChatEmojiPanel {
 
         g.enableScissor(px + 1, cy + 1, px + pw - 1, cy + ch - 1);
         int y = cy + 2 - scroll;
+        String recentTitle = Component.translatable("e33chat.emoji.recent").getString();
+        if (y + KAO_HEADER_H > cy && y < cy + ch) {
+            int ty = y + (KAO_HEADER_H - font.lineHeight) / 2;
+            g.drawText(font, recentTitle, px + 6, ty,
+                com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textSecondary(), a255), false);
+            int lineX = px + 6 + font.width(recentTitle) + 6;
+            int lineY = y + KAO_HEADER_H / 2;
+            if (lineX < px + pw - 6) {
+                g.fill(lineX, lineY, px + pw - 6, lineY + 1,
+                    com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.divider(), a255));
+            }
+        }
+        y += KAO_HEADER_H;
+        List<String> recent = recentKaomoji();
+        for (int j = 0; j < recent.size(); j++) {
+            int ex = px + 4 + (j % kCols) * kColW;
+            int ey = y + (j / kCols) * KAO_ITEM_H;
+            if (ey + KAO_ITEM_H <= cy || ey >= cy + ch) continue;
+            drawKaoCell(g, mouseX, mouseY, font, c, ex, ey, kColW, recent.get(j), alpha, a255);
+        }
+        y += ((recent.size() + kCols - 1) / kCols) * KAO_ITEM_H;
         for (int s = 0; s < KAO_CATEGORY_START.length; s++) {
             if (y + KAO_HEADER_H > cy && y < cy + ch) {
                 String title = KAO_CATEGORY_NAMES[s];
@@ -626,33 +712,39 @@ public class ChatEmojiPanel {
                 int ex = px + 4 + (j % kCols) * kColW;
                 int ey = y + (j / kCols) * KAO_ITEM_H;
                 if (ey + KAO_ITEM_H <= cy || ey >= cy + ch) continue;
-                if (mouseX >= ex && mouseX <= ex + kColW - 1
-                    && mouseY >= ey && mouseY <= ey + KAO_ITEM_H - 1) {
-                    com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, ex, ey,
-                        ex + kColW - 1, ey + KAO_ITEM_H - 1, 4f,
-                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), a255));
-                }
-                String kao = KAO[KAO_CATEGORY_START[s] + j];
-                int textW = font.width(kao);
-                int ty = ey + (KAO_ITEM_H - font.lineHeight) / 2;
-                float fit = Math.min(1f, (kColW - 4) / (float) Math.max(1, textW));
-                if (fit < 0.999f) {
-                    var m = g.getMatrices();
-                    m.pushMatrix();
-                    m.translate(ex + 2, ty);
-                    m.scale(fit, 1f);
-                    g.drawText(font, kao, 0, 0,
-                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
-                    m.popMatrix();
-                } else {
-                    g.drawText(font, kao, ex + 2, ty,
-                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
-                }
+                drawKaoCell(g, mouseX, mouseY, font, c, ex, ey, kColW,
+                    KAO[KAO_CATEGORY_START[s] + j], alpha, a255);
             }
             y += ((KAO_CATEGORY_COUNT[s] + kCols - 1) / kCols) * KAO_ITEM_H;
         }
         g.disableScissor();
         drawScrollbar(g, c, px, pw, cy, ch, totalH, scroll, maxScroll, alpha);
+    }
+
+    private void drawKaoCell(UiCanvas g, int mouseX, int mouseY, Font font,
+            ChatBubbleTheme.Colors c, int ex, int ey, int colW, String kao, float alpha, int a255) {
+        boolean hover = mouseX >= ex && mouseX <= ex + colW - 1
+            && mouseY >= ey && mouseY <= ey + KAO_ITEM_H - 1;
+        if (hover) {
+            com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, ex, ey,
+                ex + colW - 1, ey + KAO_ITEM_H - 1, 4f,
+                com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), (int) (255 * alpha)));
+        }
+        int textW = font.width(kao);
+        int ty = ey + (KAO_ITEM_H - font.lineHeight) / 2;
+        float fit = Math.min(1f, (colW - 4) / (float) Math.max(1, textW));
+        if (fit < 0.999f) {
+            var m = g.getMatrices();
+            m.pushMatrix();
+            m.translate(ex + 2, ty);
+            m.scale(fit, 1f);
+            g.drawText(font, kao, 0, 0,
+                com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
+            m.popMatrix();
+        } else {
+            g.drawText(font, kao, ex + 2, ty,
+                com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
+        }
     }
 
     private boolean pressScrollbar(int mx, int my, int px, int pw, int cy, int ch, int totalH) {
@@ -735,8 +827,21 @@ public class ChatEmojiPanel {
             if (pressScrollbar(mx, my, px, pw, cy, ch, totalH)) return "";
         }
         if (isKaomoji) {
-            int idx = kaoIndexAt(mx, my, px, cy, pw, scroll);
-            if (idx >= 0) return KAO[idx];
+            int hit = kaoIndexAt(mx, my, px, cy, pw, scroll);
+            if (hit == Integer.MIN_VALUE) return null;
+            if (hit < 0) {
+                int idx = -hit - 1;
+                List<String> recent = recentKaomoji();
+                if (idx >= 0 && idx < recent.size()) {
+                    String value = recent.get(idx);
+                    RecentEmojiStore.recordKaomoji(value);
+                    return value;
+                }
+                return null;
+            }
+            String value = KAO[hit];
+            RecentEmojiStore.recordKaomoji(value);
+            return value;
         } else if (isCustom) {
             int cols = Math.max(1, (pw - 8) / EMOTE_SLOT);
             java.util.List<java.io.File> emotes = EmoteStore.list();
@@ -756,10 +861,22 @@ public class ChatEmojiPanel {
             if (idx == emotes.size()) return "@EMOTE_ADD";
             return null;
         } else {
-            int idx = emojiIndexAt(mx, my, px, cy, pw, scroll);
-            if (idx >= 0) return EMOTES[idx];
+            int hit = emojiIndexAt(mx, my, px, cy, pw, scroll);
+            if (hit == Integer.MIN_VALUE) return null;
+            if (hit < 0) {
+                int idx = -hit - 1;
+                List<String> recent = recentEmojis(gridCols(pw));
+                if (idx >= 0 && idx < recent.size()) {
+                    String value = recent.get(idx);
+                    RecentEmojiStore.recordEmoji(value);
+                    return value;
+                }
+                return null;
+            }
+            String value = EMOTES[hit];
+            RecentEmojiStore.recordEmoji(value);
+            return value;
         }
-        return null;
     }
 
     public void handleScroll(double scrollY) {
