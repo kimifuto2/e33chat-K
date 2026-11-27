@@ -3,6 +3,8 @@ package com.niuqu.chatbubble.render;
 import com.niuqu.chatbubble.ChatBubbleClientSetup;
 import com.niuqu.chatbubble.config.ChatBubbleConfig;
 import com.niuqu.chatbubble.image.BracketCodec;
+import com.niuqu.chatbubble.image.ImageEntry;
+import com.niuqu.chatbubble.image.ImageLoader;
 import com.niuqu.chatbubble.store.ChatMessageStore;
 import com.niuqu.chatbubble.store.ChatMessageStore.ChatMessage;
 
@@ -13,6 +15,7 @@ import net.minecraft.text.MutableText;
 import net.minecraft.text.OrderedText;
 import net.minecraft.text.Style;
 import net.minecraft.text.Text;
+import net.minecraft.util.Util;
 import net.minecraft.text.TextColor;
 
 import java.util.ArrayList;
@@ -110,13 +113,15 @@ public final class PublicChatOverlay {
         int wrapW;
         int layoutW = -1;
         final List<String> lines = new ArrayList<>();
+        /** 首张图片 URL（GIF 也在其中）；null = 无图。 */
+        String imageUrl;
 
         View(String key) {
             this.key = key;
         }
 
         int rows() {
-            return Math.max(1, lines.size());
+            return Math.max(1, lines.size()) + (imageUrl == null ? 0 : 2);
         }
     }
 
@@ -422,6 +427,7 @@ public final class PublicChatOverlay {
             for (int i = 0; i < v.lines.size(); i++) {
                 g.drawText(tr, styled(v.lines.get(i)), x + v.indent, y + i * lineH, bodyColor, false);
             }
+            drawViewImage(g, v, x, y, lineH, a);
             drawDupLabel(g, tr, c, v, x, y, lineH, a, false);
         }
         return y + v.rows() * lineH;
@@ -473,9 +479,25 @@ public final class PublicChatOverlay {
             for (int i = 0; i < v.lines.size(); i++) {
                 g.drawText(tr, styled(v.lines.get(i)), x + v.indent, y + i * lineH, bodyColor, false);
             }
+            drawViewImage(g, v, x, y, lineH, a);
             drawDupLabel(g, tr, c, v, x, y, lineH, a, false);
         }
         return y + v.rows() * lineH;
+    }
+
+    /** 公屏小窗里的缩略图：GIF 按当前帧播放；图片加载完成前保持空白。 */
+    private static void drawViewImage(DrawContext g, View v, int x, int y, int lineH, int alpha) {
+        if (v.imageUrl == null || alpha <= 2) return;
+        ImageEntry entry = ImageLoader.getOrLoad(v.imageUrl);
+        if (entry == null || entry.state() != ImageEntry.State.LOADED) return;
+        net.minecraft.util.Identifier tex = entry.textureAt(Util.getMeasuringTimeMs());
+        if (tex == null) return;
+        int size = 16;
+        int ix = x + v.indent;
+        int iy = y + Math.max(1, v.lines.size()) * lineH;
+        g.drawTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, tex,
+            ix, iy, 0f, 0f, size, size, entry.width(), entry.height(), entry.width(), entry.height(),
+            ChatBubbleTheme.alphaBlend(0xFFFFFFFF, alpha));
     }
 
     /** 反刷屏合并标记 " xN"：用强调色（duplicateLabel）单独绘制，和正文明显区分。 */
@@ -585,11 +607,19 @@ public final class PublicChatOverlay {
         // 反刷屏折叠与聊天栏一致：同一条消息被合并 N 次时只保留一条，并在正文尾部标 " xN"。
         // （antiSpam 关闭时存档层不会合并，duplicateCount 恒为 1，这里自然不出现标记）
         int dup = Math.max(1, m.duplicateCount());
-        if (v.layoutW == textW && rawName.equals(v.rawName) && body.equals(v.body) && dup == v.dup) return;
+        BracketCodec.ParseResult parsed = BracketCodec.parse(m.content());
+        String imageUrl = parsed.images().isEmpty() ? null : parsed.images().get(0).url();
+        if (v.layoutW == textW && rawName.equals(v.rawName) && body.equals(v.body)
+            && dup == v.dup && java.util.Objects.equals(imageUrl, v.imageUrl)) return;
         v.layoutW = textW;
         v.rawName = rawName;
         v.body = body;
         v.dup = dup;
+        v.imageUrl = imageUrl;
+        if (imageUrl != null) {
+            String placeholder = Text.translatable("e33chat.image.placeholder").getString();
+            if (v.body.equals(placeholder)) v.body = "";
+        }
 
         int ellW = tr.getWidth("...");
         int maxNameW = Math.max(24, textW / 2);
