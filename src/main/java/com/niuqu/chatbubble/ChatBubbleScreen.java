@@ -42,7 +42,6 @@ import com.niuqu.chatbubble.image.LocalImageSource;
 import com.niuqu.chatbubble.render.Appearance;
 import com.niuqu.chatbubble.render.ChatBubbleTheme;
 import com.niuqu.chatbubble.store.ChatMessageStore;
-import com.niuqu.chatbubble.store.PinnedMessageStore;
 import com.niuqu.chatbubble.network.QuoteSyncPayload;
 import com.niuqu.chatbubble.texture.ColoredTextureRenderer;
 import com.niuqu.chatbubble.texture.UiElement;
@@ -114,8 +113,6 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     /** 侧边栏行未读红点的边长：**私聊行与群聊行共用**（private_tip 贴图原尺寸 16×16，
      *  画在行右侧、行内竖向居中）。形状/大小/位置/节奏只有一份实现，见 {@link #drawRowUnreadTip}。 */
     private static final int UNREAD_TIP_S = 16;
-    /** 侧边栏会话行「有常显」的小图钉：16px 源图按 10px 绘制（与 DND 月亮同一视觉尺寸）。 */
-    private static final int PIN_ICON_S = 10;
     /** 未读红点的竖向跳动幅度（px）：{@code |sin(t / 300)| × 该值}，与 HUD 聊天图标红点同一条曲线。 */
     private static final int UNREAD_TIP_PULSE = 3;
     /** 侧边栏底部状态行（在线人数 / 单人游戏）的文字颜色：绿色，暗浅主题下都够亮。 */
@@ -310,10 +307,6 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     private String mentionFilter = "";
 
     private int contextMsgIndex = -1;
-    /** 消息区左下角「常显」按钮（本帧渲染时回填，点击命中复用；单位是面板本地坐标）。 */
-    private int pinButtonX, pinButtonY, pinButtonW, pinButtonH;
-    /** 常显按钮循环游标：每点一次跳到下一条，走完一轮回第一条。 */
-    private int pinCycleCursor;
     private int contextX, contextY;
     private static final int CTX_W = 80;
     private static final int CTX_ITEM_H = 18;
@@ -1023,9 +1016,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
 
                         // 未读红点占的宽度：与群聊行同一个常量（方形贴图 16px + 右侧留边），
                         // 这样「名字 + 预览」的可用宽度在两种行里是同一套算法。
-                        boolean hasPin = PinnedMessageStore.hasFor(PinnedMessageStore.conversation(name));
-                        int tipW = (ChatMessageStore.hasUnreadWhisper(name) ? UNREAD_TIP_S : 0)
-                            + (hasPin ? PIN_ICON_S + 2 : 0);
+                        int tipW = ChatMessageStore.hasUnreadWhisper(name) ? UNREAD_TIP_S : 0;
                         int maxNameW = SIDEBAR_W - rowNameX - 4 - tipW - 2;
                         // 第一行 = 名字，第二行 = 灰色预览。y 一律走共用的 rowNameY / rowPreviewY，
                         // 群聊行调用同一对方法（见 renderGroupRow），三处基线不会再各走一份。
@@ -1043,9 +1034,6 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
                         // 未读红点：与群聊行调用**同一个方法**（方形贴图 + 竖向脉冲 + 行右侧居中）
                         if (ChatMessageStore.hasUnreadWhisper(name)) {
                             drawRowUnreadTip(g, scrollY, rowH, alpha);
-                        }
-                        if (hasPin) {
-                            drawSidebarPin(g, PinnedMessageStore.conversation(name), scrollY, rowH, alpha);
                         }
                     }
                     scrollY += rowH + 2;
@@ -1214,15 +1202,6 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         drawTextureIconAlpha(g, iconTex("private_tip"), tipX, tipY, UNREAD_TIP_S, alpha);
     }
 
-    /** 有常显的私聊/群聊行右侧小图钉：放在未读红点左边，不抢红点位置。 */
-    private void drawSidebarPin(DrawContext g, String conversation, int rowY, int rowH, float alpha) {
-        if (!PinnedMessageStore.hasFor(conversation)) return;
-        int x = SIDEBAR_W - 2 - PIN_ICON_S;
-        if (ChatMessageStore.hasUnreadWhisper(conversation)) x -= UNREAD_TIP_S + 2;
-        int y = rowNameY(rowY, rowH) + (textRenderer.fontHeight - PIN_ICON_S) / 2;
-        drawTextureIconAlpha(g, iconTex("pin"), x, y, PIN_ICON_S, alpha);
-    }
-
     /** 画一行群聊：仿微信会话列表 —— 左侧成员头像（**按人数分支**：1 人 = 单头像、
      *  2~4 人 = 2×2、≥5 人 = 3×3，最多取前 9 个）、右侧两行文字（第一行群名 / 第二行
      *  最后一条消息预览）、未读时右侧红点（开了群免打扰则群名**前面**画一颗紫色月亮，
@@ -1301,8 +1280,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         // —— 与私聊 DND 完全一致（那边 markWhisperUnread 也从不受 isWhisperDnd 影响）。
         boolean unread = ChatMessageStore.hasUnreadWhisper(key);
         // 红点占的宽度：与私聊行同一个常量 UNREAD_TIP_S（原来群行是 6px 圆角方块，现在共用 16px 方形贴图）
-        boolean hasPin = PinnedMessageStore.hasFor(PinnedMessageStore.conversation(row.name));
-        int tipW = (unread ? UNREAD_TIP_S : 0) + (hasPin ? PIN_ICON_S + 2 : 0);
+        int tipW = unread ? UNREAD_TIP_S : 0;
         // 群名左缘 = 30（第 3 轮：从 25 右移 5px，让开九宫格/单头像；私聊行仍是 25，不动）。
         // 开了免打扰时群名再右移「月亮宽 9 + 间距 2」= 41，与私聊行的 22+9+2=33 同一套算法。
         int textX = dnd ? GROUP_NAME_X + DND_ROW_ICON + DND_ROW_ICON_GAP : GROUP_NAME_X;
@@ -1337,9 +1315,6 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
             // 与私聊行**同一个方法**：方形贴图、16px、行右侧竖向居中、|sin| 竖向脉冲，
             // 形状/大小/节奏/位置完全一致（不再画 6px 圆角方块）。
             drawRowUnreadTip(g, scrollY, rowH, alpha);
-        }
-        if (hasPin) {
-            drawSidebarPin(g, PinnedMessageStore.conversation(row.name), scrollY, rowH, alpha);
         }
     }
 
@@ -2045,12 +2020,6 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
         // the original coordinate.
         double origX = mouseX;
         if (isPanelSliding()) mouseX -= currentPanelOffset();
-
-        if (button == 0 && pinButtonW > 0 && mouseX >= pinButtonX && mouseX <= pinButtonX + pinButtonW
-            && mouseY >= pinButtonY && mouseY <= pinButtonY + pinButtonH) {
-            cyclePinnedMessage();
-            return true;
-        }
 
         if (button == 0 && isMouseOverInputEditorArrow(mouseX, mouseY)) {
             toggleInputEditor();
@@ -2796,15 +2765,9 @@ boolean selDrag = textSelection.isDragActive();
 
     /** 消息右键菜单的条目数：系统消息只给「复制」（引用对系统消息没有意义），
      *  玩家消息维持「复制 + 引用」两项。 */
-    /** 当前会话的常显 key（null/空 = 公屏；私聊名字原样；群聊 "group:<uuid>"）。 */
-    private String currentConversationKey() {
-        return PinnedMessageStore.conversation(whisperPartner);
-    }
-
     private int contextMenuItemCount() {
         ChatMessageStore.ChatMessage msg = ChatMessageStore.getMessageAt(contextMsgIndex);
-        if (msg == null) return 0;
-        return msg.isSystem() ? 1 : 3;
+        return msg != null && msg.isSystem() ? 1 : 2;
     }
 
     /** 消息右键菜单的高度：按实际条目数算（1 项 = 一行 + 2px 边距，2 项 = 两行 + 2px），
@@ -2848,10 +2811,6 @@ boolean selDrag = textSelection.isDragActive();
                 if (msg != null) { client.keyboard.setClipboard(copyPayload(msg)); copyToastTicks = 30; }
             } else if (items > 1 && my >= menuY + CTX_ITEM_H + 1 && my <= menuY + CTX_ITEM_H * 2 + 1) {
                 replyTargetIndex = contextMsgIndex;
-            } else if (items > 2 && my >= menuY + CTX_ITEM_H * 2 + 2 && my <= menuY + menuH) {
-                ChatMessageStore.ChatMessage msg = ChatMessageStore.getMessageAt(contextMsgIndex);
-                PinnedMessageStore.toggle(msg, currentConversationKey());
-                pinCycleCursor = 0;
             }
         }
         contextMsgIndex = -1;
@@ -3109,7 +3068,6 @@ boolean selDrag = textSelection.isDragActive();
         // 上下栏背景只跟开合动画（fade 终点 1.0 不透明），不乘 PANEL_OPACITY ?.3.7 起永久半透明回归
         renderTitleBar(g, mouseX, mouseY, getBarAlpha());
         renderMessages(g, mouseX, mouseY);
-        renderPinnedButton(g, mouseX, mouseY);
         Style hovered = getHoveredStyle(mouseX, mouseY);
         if (hovered != null && hovered.getHoverEvent() != null) {
             g.drawHoverEvent(textRenderer, hovered, mouseX, mouseY);
@@ -4918,120 +4876,6 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
         }
     }
 
-    /** 当前会话下常显消息的数量（左下角按钮/角标共用）。 */
-    private List<PinnedMessageStore.Pinned> currentPinnedMessages() {
-        return PinnedMessageStore.forConversation(currentConversationKey());
-    }
-
-    /** 面板消息区左下角「常显」按钮：宽度随文字自适应，右上角常显数量角标。 */
-    private void renderPinnedButton(DrawContext g, int mouseX, int mouseY) {
-        List<PinnedMessageStore.Pinned> pins = currentPinnedMessages();
-        if (pins.isEmpty()) {
-            pinButtonW = 0;
-            return;
-        }
-        String label = Text.translatable("e33chat.pin.button").getString();
-        int h = textRenderer.fontHeight + 6;
-        int w = textRenderer.getWidth(label) + 10;
-        int x = panelX + PAD;
-        int y = barTop - h - 4;
-        boolean hover = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
-        int fillA = hover ? 190 : 140;
-        RoundRectRenderer.fill(g, x, y, x + w, y + h, 6f,
-            ChatBubbleTheme.alphaBlend(c().iconHover(), fillA));
-        int tx = x + (w - textRenderer.getWidth(label)) / 2;
-        g.drawText(textRenderer, label, tx, y + 3, c().textPrimary(), false);
-
-        // 角标圆心落在按钮右上圆角边上（最多 3，不会太宽）
-        int cx = x + w - 3;
-        int cy = y + 3;
-        int r = 5;
-        RoundRectRenderer.fill(g, cx - r, cy - r, cx + r, cy + r, r,
-            ChatBubbleTheme.alphaBlend(c().iconHover(), 235));
-        String count = String.valueOf(pins.size());
-        int cw = textRenderer.getWidth(count);
-        g.drawText(textRenderer, count, cx - cw / 2, cy - textRenderer.fontHeight / 2,
-            c().textPrimary(), false);
-
-        pinButtonX = x;
-        pinButtonY = y;
-        pinButtonW = w;
-        pinButtonH = h;
-    }
-
-    /** 点击左下角按钮：按当前会话常显列表循环跳转。 */
-    private void cyclePinnedMessage() {
-        List<PinnedMessageStore.Pinned> pins = currentPinnedMessages();
-        if (pins.isEmpty()) return;
-        int idx = Math.floorMod(pinCycleCursor, pins.size());
-        jumpToPinned(pins.get(idx));
-        pinCycleCursor = (idx + 1) % pins.size();
-    }
-
-    private void jumpToPinned(PinnedMessageStore.Pinned pin) {
-        if (pin == null) return;
-        List<ChatMessageStore.ChatMessage> messages = currentViewMessages();
-        int target = -1;
-        for (int i = 0; i < messages.size(); i++) {
-            ChatMessageStore.ChatMessage m = messages.get(i);
-            if (m == null) continue;
-            if (m.time() == pin.time()
-                && (pin.hash() == null || pin.hash().equals(m.messageHash()))
-                && (pin.sender() == null || pin.sender().equals(senderOf(m)))) {
-                target = i;
-                break;
-            }
-        }
-        if (target < 0) return;
-
-        int cy = 0;
-        String lastKey = null;
-        ChatMessageStore.ChatMessage prev = null;
-        for (int i = 0; i < target; i++) {
-            ChatMessageStore.ChatMessage m = messages.get(i);
-            if (!m.isSystem()) {
-                String key = timeKey(m.time());
-                if (lastKey == null || !key.equals(lastKey)) {
-                    lastKey = key;
-                    cy += TIME_SEP_H + Appearance.messageGap();
-                    prev = null;
-                }
-            }
-            if (prev != null) cy += Appearance.messageGap();
-            cy += getMsgHeight(m);
-            prev = m;
-        }
-        int targetScroll = MathHelper.clamp(cy - 20, 0, maxScroll);
-        int dist = Math.abs(targetScroll - scrollOffset);
-        if (dist <= 2) {
-            scrollOffset = targetScroll;
-            scrollAnimActive = false;
-        } else {
-            scrollAnimFrom = scrollOffset;
-            scrollAnimTo = targetScroll;
-            scrollAnimStart = Util.getMeasuringTimeMs();
-            scrollAnimDuration = MathHelper.clamp(120 + dist / 6, 120, 320);
-            scrollAnimActive = true;
-        }
-        scrollToBottom = false;
-        lastScrollTime = Util.getMeasuringTimeMs();
-        newMessageCount = 0;
-        hasNewMentionOrQuote = false;
-        latestMentionIndex = -1;
-        lastSeenMessageCount = messages.size();
-    }
-
-    private List<ChatMessageStore.ChatMessage> currentViewMessages() {
-        return whisperPartner != null
-            ? ChatMessageStore.getWhisperMessages(whisperPartner)
-            : ChatMessageStore.getPublicMessages();
-    }
-
-    private static String senderOf(ChatMessageStore.ChatMessage m) {
-        if (m.rawPlayerName() != null && !m.rawPlayerName().isBlank()) return m.rawPlayerName();
-        return m.senderName() != null ? m.senderName().getString() : "";
-    }
-
     private void renderContextMenu(DrawContext g, int mouseX, int mouseY) {
         if (contextMsgIndex < 0) return;
         int items = contextMenuItemCount();
@@ -5072,19 +4916,6 @@ boolean hoverCopy = mouseX >= menuX && mouseX <= menuX + CTX_W
                 ChatBubbleTheme.alphaBlend(base.contextHover(), hoverQuote ? a255 : 0));
             drawTextureIconAlpha(g, iconTex("quote"), menuX + 5, menuY + CTX_ITEM_H + 3, 12, alpha);
             g.drawText(textRenderer, Text.translatable("e33chat.context.quote").getString(), menuX + 22, menuY + CTX_ITEM_H + 5, c().textPrimary(), false);
-        }
-        if (items > 2) {
-            ChatMessageStore.ChatMessage msg = ChatMessageStore.getMessageAt(contextMsgIndex);
-            boolean pinned = PinnedMessageStore.isPinned(msg, currentConversationKey());
-            int row = 2;
-            boolean hoverPin = mouseX >= menuX && mouseX <= menuX + CTX_W
-                && mouseY >= menuY + CTX_ITEM_H * row + row && mouseY <= menuY + CTX_ITEM_H * (row + 1) + row;
-            RoundRectRenderer.fill(g, menuX + 1, menuY + CTX_ITEM_H * row + row, menuX + CTX_W - 1,
-                menuY + CTX_ITEM_H * (row + 1) + row, CTX_ITEM_RADIUS,
-                ChatBubbleTheme.alphaBlend(base.contextHover(), hoverPin ? a255 : 0));
-            drawTextureIconAlpha(g, iconTex("pin"), menuX + 5, menuY + CTX_ITEM_H * row + row + 3, 12, alpha);
-            g.drawText(textRenderer, Text.translatable(pinned ? "e33chat.context.unpin" : "e33chat.context.pin").getString(),
-                menuX + 22, menuY + CTX_ITEM_H * row + row + 5, c().textPrimary(), false);
         }
     }
 
