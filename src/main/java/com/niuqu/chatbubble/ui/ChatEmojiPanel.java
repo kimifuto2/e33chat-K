@@ -179,9 +179,12 @@ public class ChatEmojiPanel {
                     ChatBubbleTheme.alphaBlend(c.inputBg(), a255));
             String label = tabLabels[t];
             g.drawText(font, label,
-                tx + tabW / 2 - font.width(label) / 2, py + (TAB_H - font.lineHeight) / 2,
+                tx + tabW / 2 - font.width(label) / 2,
+                py + (TAB_H - font.lineHeight) / 2 + 2,
                 ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
         }
+        g.fill(px + 4, py + TAB_H, px + pw - 4, py + TAB_H + 1,
+            ChatBubbleTheme.alphaBlend(c.divider(), a255));
 
         int cy = py + TAB_H + 1;
         int ch = PANEL_H - TAB_H - 1;
@@ -312,7 +315,7 @@ public class ChatEmojiPanel {
                         gx - 2, gy - 2, gx + gw + 2, gy + gh + 2, 4f,
                         com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), a255));
                 }
-                g.drawText(font, emoji, gx, gy,
+                g.drawText(font, emoji, gx, gy + 1,
                     com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(0xFFFFFFFF, a255), false);
             }
             y += rows * SLOT;
