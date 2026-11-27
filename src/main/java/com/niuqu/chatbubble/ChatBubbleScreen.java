@@ -4692,7 +4692,10 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
                 st2 = st.withColor(TextColor.fromRgb(ChatTextSelection.selectionFg()));
             }
             boolean underline = pos < styleLen ? hasClickEvent[pos] : st2.getClickEvent() != null;
-            return sink.accept(i, underline && !st2.isUnderlined() ? st2.withUnderline(true) : st2, cp);
+            Style outStyle = underline && !st2.isUnderlined() ? st2.withUnderline(true) : st2;
+            // Fluent Emoji 是彩色位图字体；主题的浅色文字色若参与 tint 会把彩图压暗/染成深棕。
+            if (cp >= 0xE000 && cp <= 0xE21C) outStyle = outStyle.withColor(TextColor.fromRgb(0xFFFFFF));
+            return sink.accept(i, outStyle, cp);
         });
         g.drawText(textRenderer, decorated, x, y, color, false);
 

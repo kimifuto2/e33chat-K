@@ -18,12 +18,10 @@ import com.niuqu.chatbubble.network.MediaResponsePayload;
 import com.niuqu.chatbubble.network.MediaUploadAckPayload;
 import com.niuqu.chatbubble.network.ServerConfigScreenPayload;
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
-import net.fabricmc.fabric.api.resource.ResourcePackActivationType;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.minecraft.client.MinecraftClient;
@@ -438,11 +436,6 @@ public class ChatBubbleClientSetup implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        // Fluent Emoji 字体图集（EmojiBox / Microsoft Fluent Emoji，MIT）作为内置资源包启用。
-        ResourceManagerHelper.registerBuiltinResourcePack(
-            Identifier.of("e33chat", "fluent_emoji"),
-            FabricLoader.getInstance().getModContainer("e33chat").orElseThrow(),
-            ResourcePackActivationType.ALWAYS_ENABLED);
         Path configDir = MinecraftClient.getInstance().runDirectory.toPath().resolve("config/e33chat");
         configPath = configDir.resolve("e33chat-client.json");
         // Migration chain for the client config path (most recent first):
