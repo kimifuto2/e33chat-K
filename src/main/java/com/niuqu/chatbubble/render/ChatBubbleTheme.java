@@ -138,12 +138,12 @@ public enum ChatBubbleTheme {
         return switch (this) {
             case DARK -> new Colors(
                 0xD01E1E1E, 0xFF242424, 0xFF242424,
-                0xFF1A1A1A, 0xFF383838, 0xFF3A3A3A, 0xFF333333,
+                0xFF1A1A1A, 0xFF2A2A2A, 0xFF3A3A3A, 0xFF333333,
                 0xFF333333, 0xFF2A2A2A,
                 0xFFFFFFFF, 0xFFAAAAAA, 0xFF888888,
                 0xFF1E90FF, 0xFF999999,
-                0xB31E1E1E, 0xB33C3C3C, 0xFFFFFFFF,
-                0xEE2A2A2A, 0xFF454545, 0xFFFFFFFF,
+                0xB31E1E1E, 0xB32A2A2A, 0xFFFFFFFF,
+                0xEE2A2A2A, 0xFF2A2A2A, 0xFFFFFFFF,
                 0xFF1E90FF,
                 0xFF1E90FF, 0xAA7B2D8B,
                 0xCC000000, 0xFFFFFFFF,
