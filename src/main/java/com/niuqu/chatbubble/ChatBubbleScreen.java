@@ -5514,8 +5514,10 @@ boolean hoverCopy = mouseX >= menuX && mouseX <= menuX + CTX_W
             if (cy >= firstY - 1 && cy <= contentBottom) {
                 InputEditorLine l = lines.get(caretLine);
                 int cx = contentX + textRenderer.getWidth(l.text.substring(0, Math.min(caretCol, l.text.length())));
-                g.fill(cx, cy, cx + 1, cy + textRenderer.fontHeight,
-                    ChatBubbleTheme.alphaBlend(c().nameColor(), a255));
+                if (System.currentTimeMillis() / 500L % 2L == 0L) {
+                    g.fill(cx, cy, cx + 1, cy + textRenderer.fontHeight,
+                        ChatBubbleTheme.alphaBlend(c().nameColor(), a255));
+                }
             }
         }
         if (maxScroll > 0) {
