@@ -40,6 +40,21 @@ public class ChatEmojiPanel {
         return Mth.clamp(px, Math.min(panelX + 2, max), max);
     }
 
+    private static final int HEADER_H = 18;
+
+    private static final String[] CATEGORY_NAMES = {
+        "\u8868\u60c5\u4e0e\u60c5\u611f",
+        "\u4eba\u7269\u4e0e\u624b\u52bf",
+        "\u52a8\u7269\u4e0e\u81ea\u7136",
+        "\u98df\u7269\u4e0e\u996e\u54c1",
+        "\u65c5\u884c\u4e0e\u5730\u70b9",
+        "\u6d3b\u52a8",
+        "\u7269\u54c1",
+        "\u7b26\u53f7"
+    };
+    private static final int[] CATEGORY_START = {0, 142, 202, 272, 339, 394, 425, 473};
+    private static final int[] CATEGORY_COUNT = {142, 60, 70, 67, 55, 31, 48, 52};
+
     /** Fluent Emoji bitmap-font glyphs (EmojiBox, MIT), in index.json order. */
     private static final String[] EMOTES = {
         "\uE000", "\uE001", "\uE002", "\uE003", "\uE004", "\uE005", "\uE006", "\uE007",
@@ -229,31 +244,78 @@ public class ChatEmojiPanel {
         g.disableScissor();
     }
 
+    private static int emojiContentHeight(int cols) {
+        int h = 0;
+        for (int s = 0; s < CATEGORY_START.length; s++) {
+            h += HEADER_H;
+            h += ((CATEGORY_COUNT[s] + cols - 1) / cols) * SLOT;
+        }
+        return h + 4;
+    }
+
+    private static int emojiIndexAt(int mx, int my, int px, int cy, int pw, int scroll) {
+        int cols = gridCols(pw);
+        int y = cy + 2 - scroll;
+        for (int s = 0; s < CATEGORY_START.length; s++) {
+            y += HEADER_H;
+            int rows = (CATEGORY_COUNT[s] + cols - 1) / cols;
+            for (int j = 0; j < CATEGORY_COUNT[s]; j++) {
+                int ex = px + 4 + (j % cols) * SLOT;
+                int ey = y + (j / cols) * SLOT;
+                if (mx >= ex && mx <= ex + SLOT - 1 && my >= ey && my <= ey + SLOT - 1) {
+                    return CATEGORY_START[s] + j;
+                }
+            }
+            y += rows * SLOT;
+        }
+        return -1;
+    }
+
     private void renderEmojiGrid(UiCanvas g, int mouseX, int mouseY,
             Font font, ChatBubbleTheme.Colors c,
             int px, int cy, int pw, int ch, int cols, float alpha) {
         int a255 = (int) (255 * alpha);
-        int rows = (EMOTES.length + cols - 1) / cols;
-        int totalH = rows * SLOT + 4;
+        int totalH = emojiContentHeight(cols);
         int maxScroll = Math.max(0, totalH - ch + 4);
         scroll = Mth.clamp(scroll, 0, maxScroll);
 
         g.enableScissor(px + 1, cy + 1, px + pw - 1, cy + ch - 1);
-        int sy = cy + 2 - scroll;
-        for (int i = 0; i < EMOTES.length; i++) {
-            int col = i % cols;
-            int row = i / cols;
-            int ex = px + 4 + col * SLOT;
-            int ey = sy + row * SLOT;
-            if (ey + SLOT <= cy || ey >= cy + ch) continue;
-            if (mouseX >= ex && mouseX <= ex + SLOT - 1
-                && mouseY >= ey && mouseY <= ey + SLOT - 1)
-                com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, ex, ey, ex + (SLOT - 1), ey + (SLOT - 1), 4f, com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), (int)(255 * alpha)));
-            String emoji = EMOTES[i];
-            g.drawText(font, emoji,
-                ex + SLOT / 2 - font.width(emoji) / 2,
-                ey + (SLOT - font.lineHeight) / 2,
-                com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(0xFFFFFFFF, a255), false);
+        int y = cy + 2 - scroll;
+        for (int s = 0; s < CATEGORY_START.length; s++) {
+            if (y + HEADER_H > cy && y < cy + ch) {
+                String title = CATEGORY_NAMES[s];
+                int ty = y + (HEADER_H - font.lineHeight) / 2;
+                g.drawText(font, title, px + 6, ty,
+                    com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textSecondary(), a255), false);
+                int lineX = px + 6 + font.width(title) + 6;
+                int lineY = y + HEADER_H / 2;
+                if (lineX < px + pw - 6) {
+                    g.fill(lineX, lineY, px + pw - 6, lineY + 1,
+                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.divider(), a255));
+                }
+            }
+            y += HEADER_H;
+            int rows = (CATEGORY_COUNT[s] + cols - 1) / cols;
+            for (int j = 0; j < CATEGORY_COUNT[s]; j++) {
+                int ex = px + 4 + (j % cols) * SLOT;
+                int ey = y + (j / cols) * SLOT;
+                if (ey + SLOT <= cy || ey >= cy + ch) continue;
+                String emoji = EMOTES[CATEGORY_START[s] + j];
+                int gw = font.width(emoji);
+                int gh = font.lineHeight;
+                int gx = ex + (SLOT - gw) / 2;
+                int gy = ey + (SLOT - gh) / 2;
+                boolean hover = mouseX >= ex && mouseX <= ex + SLOT - 1
+                    && mouseY >= ey && mouseY <= ey + SLOT - 1;
+                if (hover) {
+                    com.niuqu.chatbubble.render.RoundRectRenderer.fill(g,
+                        gx - 2, gy - 2, gx + gw + 2, gy + gh + 2, 4f,
+                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), a255));
+                }
+                g.drawText(font, emoji, gx, gy,
+                    com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(0xFFFFFFFF, a255), false);
+            }
+            y += rows * SLOT;
         }
         g.disableScissor();
     }
@@ -344,11 +406,8 @@ public class ChatEmojiPanel {
             if (idx == emotes.size()) return "@EMOTE_ADD";
             return null;
         } else {
-            int cols = gridCols(pw);
-            int col = (mx - px - 4) / SLOT;
-            int row = (my - cy - 2 + scroll) / SLOT;
-            int idx = row * cols + col;
-            if (idx >= 0 && idx < EMOTES.length) return EMOTES[idx];
+            int idx = emojiIndexAt(mx, my, px, cy, pw, scroll);
+            if (idx >= 0) return EMOTES[idx];
         }
         return null;
     }
@@ -364,8 +423,7 @@ public class ChatEmojiPanel {
             int n = EmoteStore.list().size() + 1;
             totalH = ((n + cols - 1) / cols) * EMOTE_SLOT + 4;
         } else {
-            int rows = (EMOTES.length + COLS - 1) / COLS;
-            totalH = rows * SLOT + 4;
+            totalH = emojiContentHeight(COLS);
         }
         int ch = PANEL_H - TAB_H - 1;
         int maxScroll = Math.max(0, totalH - ch + 4);
