@@ -787,6 +787,17 @@ public class ChatEmojiPanel {
         scrollbarDragging = false;
     }
 
+    public boolean isInsidePanel(int mx, int my, int panelX, int panelW, int barTop, int iconS, int pad) {
+        if (!visible) return false;
+        int natural = tab == 1 ? KAO_COLS * KAO_COL_W + 8
+            : tab == 2 ? EMOTE_COLS * EMOTE_SLOT + 8 : COLS * SLOT + 8;
+        int pw = fitWidth(natural, panelW);
+        int sendX = panelX + panelW - pad - iconS + 2;
+        int px = clampX(sendX + iconS / 2 - pw / 2, pw, panelX, panelW);
+        int py = Math.max(2, barTop - PANEL_H - 4);
+        return mx >= px && mx <= px + pw && my >= py && my <= py + PANEL_H;
+    }
+
     public String handleClick(int mx, int my,
             Font font, ChatBubbleTheme.Colors c,
             int panelX, int panelW, int barTop, int iconS, int pad) {
