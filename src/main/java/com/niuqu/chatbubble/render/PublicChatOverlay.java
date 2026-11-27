@@ -144,14 +144,13 @@ public final class PublicChatOverlay {
      * @param x     面板左边（与聊天图标左对齐）
      * @param iconY 聊天图标顶边（面板底边放在它上方 {@link #GAP_ABOVE_ICON}px）
      */
-    public static int render(UiCanvas g, int x, int iconY) {
-        int baseTop = iconY - GAP_ABOVE_ICON;
+    public static void render(UiCanvas g, int x, int iconY) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.font == null) return iconY - GAP_ABOVE_ICON;
+        if (mc == null || mc.font == null) return;
         ChatBubbleConfig cfg = ChatBubbleClientSetup.config();
         if (cfg == null || Boolean.FALSE.equals(cfg.publicOverlayEnabled())) {
             reset();
-            return baseTop;
+            return;
         }
 
         Font tr = mc.font;
@@ -183,11 +182,11 @@ public final class PublicChatOverlay {
         if (shownRows <= 0) {
             fading.clear();
             panelAlpha = 0f;
-            return baseTop;
+            return;
         }
         // 静默超时且淡出已完成：整块不画（省性能、也不留空白占位），
         // 但 shown 快照原样保留 —— 下一条消息到达时由 updateIdleFade 直接淡入。
-        if (panelAlpha <= 0.004f) return baseTop;
+        if (panelAlpha <= 0.004f) return;
         // 淡出中的行仍然占位（它们从面板顶部滑出去），面板高度只按常驻行算
         int fadeRows = 0;
         for (View v : fading) fadeRows += v.rows();
@@ -196,16 +195,16 @@ public final class PublicChatOverlay {
         ChatBubbleTheme.Colors c = Appearance.snapshot();
         PublicOverlayStyle style = PublicOverlayStyle.parse(cfg.publicOverlayStyle());
         if (style == null) style = PublicOverlayStyle.C;
-        return switch (style) {
+        switch (style) {
             case A -> renderPlain(g, tr, c, x, iconY, lineH, anim);
             case B -> renderPanel(g, tr, c, x, iconY, panelW, shownRows, lineH, anim);
             case D -> renderTicker(g, tr, c, x, iconY, panelW, lineH, anim);
             default -> renderBubbles(g, tr, c, x, iconY, panelW, lineH, anim);
-        };
+        }
     }
 
     /** 样式 B：一整块半透明圆角面板（原实现的默认观感）。 */
-    private static int renderPanel(UiCanvas g, Font tr, ChatBubbleTheme.Colors c,
+    private static void renderPanel(UiCanvas g, Font tr, ChatBubbleTheme.Colors c,
                                     int x, int iconY, int panelW, int shownRows, int lineH, float anim) {
         int fadeRows = 0;
         for (View v : fading) fadeRows += v.rows();
@@ -226,11 +225,10 @@ public final class PublicChatOverlay {
             y = drawView(g, tr, c, shown.get(i), x + PAD, y, lineH, (newest ? anim : 1f) * panelAlpha);
         }
         g.disableScissor();
-        return top;
     }
 
     /** 样式 A：纯文字（无底板），带阴影。 */
-    private static int renderPlain(UiCanvas g, Font tr, ChatBubbleTheme.Colors c,
+    private static void renderPlain(UiCanvas g, Font tr, ChatBubbleTheme.Colors c,
                                     int x, int iconY, int lineH, float anim) {
         int shownRows = 0;
         for (View v : shown) shownRows += v.rows();
@@ -249,14 +247,13 @@ public final class PublicChatOverlay {
             y = drawViewShadow(g, tr, c, shown.get(i), x, y, lineH, (newest ? anim : 1f) * panelAlpha);
         }
         g.disableScissor();
-        return top;
     }
 
     /** 样式 C：每行一个独立小圆角气泡（宽度按该条消息自适应）。 */
-    private static int renderBubbles(UiCanvas g, Font tr, ChatBubbleTheme.Colors c,
+    private static void renderBubbles(UiCanvas g, Font tr, ChatBubbleTheme.Colors c,
                                       int x, int iconY, int panelW, int lineH, float anim) {
         int n = shown.size();
-        if (n <= 0) return iconY - GAP_ABOVE_ICON;
+        if (n <= 0) return;
 
         int[] widths = new int[n];
         int[] heights = new int[n];
@@ -294,13 +291,12 @@ public final class PublicChatOverlay {
             y += bh + BUBBLE_GAP;
         }
         g.disableScissor();
-        return top;
     }
 
     /** 样式 D：单行跑马灯 —— 只显示最新 1 条。 */
-    private static int renderTicker(UiCanvas g, Font tr, ChatBubbleTheme.Colors c,
+    private static void renderTicker(UiCanvas g, Font tr, ChatBubbleTheme.Colors c,
                                      int x, int iconY, int panelW, int lineH, float anim) {
-        if (shown.isEmpty()) return iconY - GAP_ABOVE_ICON;
+        if (shown.isEmpty()) return;
         View v = shown.get(shown.size() - 1);
 
         // 单行跑马灯：用完整正文做省略（只取首行换行结果会丢掉后续内容、也不会出现 ...）
@@ -334,7 +330,6 @@ public final class PublicChatOverlay {
             }
         }
         g.disableScissor();
-        return top;
     }
 
     /**
