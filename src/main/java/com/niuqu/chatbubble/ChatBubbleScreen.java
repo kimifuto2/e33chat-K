@@ -2045,6 +2045,16 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
         double origX = mouseX;
         if (isPanelSliding()) mouseX -= currentPanelOffset();
 
+        // 表情面板打开时，点击面板外的任意位置（包括扩展输入框区域）优先关闭面板；
+        // 否则扩展输入框会先吞掉这次点击，表现为“点外面关不掉”。
+        if (button == 0 && emojiPanel.visible
+            && !emojiPanel.isInsidePanel((int) mouseX, (int) mouseY, panelX, panelW, barTop, ICON_S, PAD)) {
+            if (emojiCloseStart <= 0) {
+                beginPopupClose(s -> emojiCloseStart = s, () -> emojiPanel.visible = false);
+            }
+            return true;
+        }
+
         if (button == 0 && isMouseOverInputEditorArrow(mouseX, mouseY)) {
             toggleInputEditor();
             return true;
