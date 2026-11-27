@@ -4493,8 +4493,9 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
             }
             int imgX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - w) : (avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP);
             if (firstImgX < 0) { firstImgX = imgX; firstImgY = y; firstImgW = w; firstImgH = h; }
-            if (entry != null && entry.state() == ImageEntry.State.LOADED && entry.textureId() != null) {
-                g.drawTexture(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, entry.textureId(), imgX, y, 0f, 0f, w, h,
+            Identifier imgTex = entry != null ? entry.textureAt(Util.getMillis()) : null;
+            if (entry != null && entry.state() == ImageEntry.State.LOADED && imgTex != null) {
+                g.drawTexture(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, imgTex, imgX, y, 0f, 0f, w, h,
                     entry.width(), entry.height(), entry.width(), entry.height());
             } else {
                 boolean limited = entry != null && entry.state() == ImageEntry.State.FAILED
@@ -4596,8 +4597,9 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
             h = Math.max(1, (int) (entry.height() * ratio));
         }
         int emoteX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - w) : (avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP);
-        if (entry != null && entry.state() == ImageEntry.State.LOADED && entry.textureId() != null) {
-            g.drawTexture(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, entry.textureId(), emoteX, emoteY, 0f, 0f, w, h,
+        Identifier emoteTex = entry != null ? entry.textureAt(Util.getMillis()) : null;
+        if (entry != null && entry.state() == ImageEntry.State.LOADED && emoteTex != null) {
+            g.drawTexture(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, emoteTex, emoteX, emoteY, 0f, 0f, w, h,
                 entry.width(), entry.height(), entry.width(), entry.height());
         } else {
             boolean limited = entry != null && entry.state() == ImageEntry.State.FAILED

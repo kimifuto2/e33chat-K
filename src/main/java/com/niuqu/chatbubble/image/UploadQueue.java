@@ -101,7 +101,7 @@ public final class UploadQueue {
 
     private void finish(UploadJob job, LocalImageSource.PreparedImage prep) {
         String serverUrl = MediaClient.serverEnabled()
-            ? MediaClient.upload(prep.bytes(), "image/png")
+            ? MediaClient.upload(prep.bytes(), prep.contentType())
             : null;
         // Server hosting unavailable (not installed / disabled / failed) — fall back to third-party
         var cfg = ChatBubbleClientSetup.config();
