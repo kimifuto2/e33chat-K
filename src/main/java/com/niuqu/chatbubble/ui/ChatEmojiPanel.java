@@ -613,7 +613,7 @@ public class ChatEmojiPanel {
                 gx - 2, gy - 2, gx + gw + 2, gy + gh + 2, 4f,
                 com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), (int) (255 * alpha)));
         }
-        g.drawText(font, emoji, gx, gy + 1,
+        g.drawText(font, emoji, gx, gy,
             com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(0xFFFFFFFF, a255), false);
     }
 

@@ -11,6 +11,9 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -320,9 +323,9 @@ public final class PublicChatOverlay {
         // 若把同一个 176 也乘到文字上，字会明显发灰、看起来比 C 淡。
         int t255 = Math.round(255 * panelAlpha);
         if (t255 > 0) {
-            g.drawText(tr, v.name, x + PAD, blockTop + BUBBLE_PAD_V,
+            g.drawText(tr, styled(v.name), x + PAD, blockTop + BUBBLE_PAD_V,
                 ChatBubbleTheme.alphaBlend(c.nameColor(), t255), false);
-            g.drawText(tr, text, x + PAD + v.indent, blockTop + BUBBLE_PAD_V,
+            g.drawText(tr, styled(text), x + PAD + v.indent, blockTop + BUBBLE_PAD_V,
                 ChatBubbleTheme.alphaBlend(c.textPrimary(), t255), false);
             if (v.dup > 1) {
                 g.drawText(tr, " x" + v.dup, x + PAD + v.indent + tr.width(text),
@@ -409,13 +412,36 @@ public final class PublicChatOverlay {
             int nameColor = ChatBubbleTheme.alphaBlend(c.nameColor(), a);
             int bodyColor = ChatBubbleTheme.alphaBlend(c.textPrimary(), a);
             // 首行：名字 + 正文第一行（正文缩进到名字之后）
-            g.drawText(tr, v.name, x, y, nameColor, false);
+            g.drawText(tr, styled(v.name), x, y, nameColor, false);
             for (int i = 0; i < v.lines.size(); i++) {
-                g.drawText(tr, v.lines.get(i), x + v.indent, y + i * lineH, bodyColor, false);
+                g.drawText(tr, styled(v.lines.get(i)), x + v.indent, y + i * lineH, bodyColor, false);
             }
             drawDupLabel(g, tr, c, v, x, y, lineH, a, false);
         }
         return y + v.rows() * lineH;
+    }
+
+    /** Fluent Emoji 位图字形必须保持白色，否则浅色主题会把公屏小窗里的彩图染暗。 */
+    private static Component styled(String text) {
+        if (text == null || text.isEmpty()) return Component.literal("");
+        MutableComponent out = Component.literal("");
+        int i = 0;
+        while (i < text.length()) {
+            int cp = text.codePointAt(i);
+            int step = Character.charCount(cp);
+            boolean emoji = cp >= 0xE000 && cp <= 0xE21C;
+            int j = i + step;
+            while (j < text.length()) {
+                int next = text.codePointAt(j);
+                if ((next >= 0xE000 && next <= 0xE21C) != emoji) break;
+                j += Character.charCount(next);
+            }
+            MutableComponent part = Component.literal(text.substring(i, j));
+            if (emoji) part.setStyle(Style.EMPTY.withColor(TextColor.fromRgb(0xFFFFFF)));
+            out.append(part);
+            i = j;
+        }
+        return out;
     }
 
     /** 把文本裁剪到 maxW 内：超出的字符用 "..." 结尾（样式 D 的省略号）。 */
@@ -436,9 +462,9 @@ public final class PublicChatOverlay {
         if (a > 0) {
             int nameColor = ChatBubbleTheme.alphaBlend(c.nameColor(), a);
             int bodyColor = ChatBubbleTheme.alphaBlend(c.textPrimary(), a);
-            g.drawText(tr, v.name, x, y, nameColor, false);
+            g.drawText(tr, styled(v.name), x, y, nameColor, false);
             for (int i = 0; i < v.lines.size(); i++) {
-                g.drawText(tr, v.lines.get(i), x + v.indent, y + i * lineH, bodyColor, false);
+                g.drawText(tr, styled(v.lines.get(i)), x + v.indent, y + i * lineH, bodyColor, false);
             }
             drawDupLabel(g, tr, c, v, x, y, lineH, a, true);
         }
