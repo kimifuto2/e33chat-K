@@ -608,8 +608,9 @@ public final class PublicChatOverlay {
         v.dup = dup;
         v.imageUrl = imageUrl;
         if (imageUrl != null) {
-            String placeholder = Component.translatable("e33chat.image.placeholder").getString();
-            if (v.body.equals(placeholder)) v.body = "";
+            String imagePh = Component.translatable("e33chat.image.placeholder").getString();
+            String emotePh = Component.translatable("e33chat.emote.placeholder").getString();
+            if (v.body.equals(imagePh) || v.body.equals(emotePh)) v.body = "";
         }
 
         int ellW = tr.width("...");
