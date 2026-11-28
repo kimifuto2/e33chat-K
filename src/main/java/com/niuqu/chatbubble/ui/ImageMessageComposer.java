@@ -9,6 +9,7 @@ import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.Util;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -49,7 +50,7 @@ public final class ImageMessageComposer {
         closingFiles.addAll(files);
         closingUrls.clear();
         closingUrls.addAll(remoteUrls);
-        closeStartMs = System.currentTimeMillis();
+        closeStartMs = Util.getMeasuringTimeMs();
     }
 
     private boolean hasRenderable() {
@@ -68,7 +69,7 @@ public final class ImageMessageComposer {
         if (remoteUrls.contains(u) || files.stream().anyMatch(f -> u.equals(f.getPath()))) return false;
         boolean wasEmpty = !hasImages();
         remoteUrls.add(u);
-        if (wasEmpty) openStartMs = System.currentTimeMillis();
+        if (wasEmpty) openStartMs = Util.getMeasuringTimeMs();
         closingFiles.clear();
         closingUrls.clear();
         closeStartMs = 0L;
@@ -89,7 +90,7 @@ public final class ImageMessageComposer {
         }
         boolean wasEmpty = !hasImages();
         files.add(f);
-        if (wasEmpty) openStartMs = System.currentTimeMillis();
+        if (wasEmpty) openStartMs = Util.getMeasuringTimeMs();
         closingFiles.clear();
         closingUrls.clear();
         closeStartMs = 0L;
@@ -222,7 +223,7 @@ public final class ImageMessageComposer {
             g.getMatrices().popMatrix();
         }
         if (!live && closeStartMs > 0L
-            && System.currentTimeMillis() - closeStartMs >= 150L) {
+            && Util.getMeasuringTimeMs() - closeStartMs >= 150L) {
             closeStartMs = 0L;
             closingFiles.clear();
             closingUrls.clear();
