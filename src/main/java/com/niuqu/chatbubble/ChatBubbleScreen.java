@@ -784,6 +784,27 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         return true;
     }
 
+    /** 只对 [表情] 占位符生效：光标紧邻占位符时整个删掉。 */
+    private boolean deleteEmotePlaceholderToken(int keyCode) {
+        String text = chatField.getText();
+        if (!text.contains("[表情]")) return false;
+        int cursor = chatField.getCursor();
+        int start = -1;
+        if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE
+            && cursor >= 4 && text.startsWith("[表情]", cursor - 4)) {
+            start = cursor - 4;
+        } else if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_DELETE
+            && cursor + 4 <= text.length() && text.startsWith("[表情]", cursor)) {
+            start = cursor;
+        }
+        if (start < 0) return false;
+        String out = text.substring(0, start) + text.substring(start + 4);
+        chatField.setText(out);
+        chatField.setCursor(start, false);
+        if (!out.contains("[表情]")) pastedEmoteCode = null;
+        return true;
+    }
+
     /** Fluent Emoji 私有区字形；位图字体是彩色的，不能被浅色主题的文字色 tint 压暗。 */
     private static boolean isFluentEmoji(int cp) {
         return cp >= 0xE000 && cp <= 0xE21C;
@@ -1898,6 +1919,9 @@ private float getBarAlpha() {
                 startUploadFromClipboard();
             }
         }
+        // [表情] 是粘贴表情生成的占位符：退格/Delete 一次删掉整个占位，而不是逐字删。
+        if (chatField.isFocused() && chatField.getSelectedText().isEmpty()
+            && deleteEmotePlaceholderToken(keyCode)) return true;
         if (settingsMenu.visible && keyCode == 256) {
             beginPopupClose(s -> settingsCloseStart = s, () -> settingsMenu.visible = false);
             return true;
@@ -4221,7 +4245,9 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
                     && parsed.textWithoutImages().getString().isBlank()) {
                 // 与图片消息同一套间距：高度 = 名字行 + 实际显示高度 + 2。
                 // 不再额外加底部留白（之前 +8 导致连续表情离得太远）。
-                h = NAME_H + emoteEdgeHeight(parsed.images().get(0).url()) + 2;
+                int emoteH = 0;
+                for (var ref : parsed.images()) emoteH += emoteEdgeHeight(ref.url()) + 2;
+                h = NAME_H + emoteH;
                 msgHeightCache.put(msg, h);
                 return h;
             }
@@ -4681,6 +4707,9 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
         int maxImgW = imageDisplayMaxWidth();
         int firstImgX = -1, firstImgY = -1, firstImgW = 0, firstImgH = 0;
 
+        boolean emoteOnlyRow = !parsed.images().isEmpty()
+            && parsed.images().stream().allMatch(BracketCodec.ImageRef::emote)
+            && parsed.textWithoutImages().getString().isBlank();
         for (var ref : parsed.images()) {
             int w = maxImgW, h = maxImgW;
             ImageEntry entry = ImageLoader.getOrLoad(ref.url());
@@ -4714,7 +4743,7 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
                 .withClickEvent(new ClickEvent.OpenUrl(java.net.URI.create(ref.url())));
             clickableSpans.add(new ClickableSpan(imgX, y, w, h, st));
             imageHits.add(new ImageHit(ref.url(), imgX, y, w, h, index, ref.emote()));
-            y += h + IMAGE_STACK_GAP;
+            y += h + (emoteOnlyRow ? 2 : IMAGE_STACK_GAP);
         }
 
         if (msg.duplicateCount() > 1) {

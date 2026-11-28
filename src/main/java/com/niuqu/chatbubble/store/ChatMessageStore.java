@@ -49,6 +49,13 @@ public class ChatMessageStore {
     private static String pendingReplyContent;
     private static String pendingReplySender;
 
+    /** 图片/表情消息不能被反刷屏合并：合并后多张相同表情只显示一张。 */
+    private static boolean hasMediaCode(String text) {
+        if (text == null || text.isEmpty()) return false;
+        String t = text.toLowerCase(java.util.Locale.ROOT);
+        return t.contains("[[e33emote,") || t.contains("[[cicode,") || t.contains("[[chatupgrade,");
+    }
+
     // True when a repost would duplicate one just sent: the server echoes a whisper
     // twice (signed outgoing + incoming variants) within ~15ms, and both would be
     // rewritten to the same <name>[私聊] line without this guard.
@@ -426,6 +433,8 @@ public class ChatMessageStore {
         if (ChatBubbleClientSetup.config().antiSpam() && !messages.isEmpty()) {
             ChatMessage last = messages.get(messages.size() - 1);
             if (!last.isSystem() && isSameSender(last, senderName, rawPlayerName)
+                && !hasMediaCode(last.content().getString())
+                && !hasMediaCode(content.getString())
                 && last.content().getString().equals(content.getString())) {
                 // The merged bubble's quote block must reflect THIS send, not
                 // inherit the previous one's — an unquoted identical follow-up
