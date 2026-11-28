@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Local emote pack: static images in &lt;runDir&gt;/e33chat/emotes/ (png/jpg).
+ * Local emote pack: images in &lt;gameDir&gt;/E33Chat/emotes/ (png/jpg/gif).
  * Clicking one sends it through the normal image upload path.
  */
 public final class EmoteStore {
@@ -38,8 +38,37 @@ public final class EmoteStore {
 
     private EmoteStore() {}
 
+    private static boolean legacyMigrated;
+
+    /** 实例根目录下的全局表情文件夹：<gameDir>/E33Chat/emotes。 */
     public static File dir() {
+        return FabricLoader.getInstance().getGameDir().resolve("E33Chat/emotes").toFile();
+    }
+
+    /** 旧版 config/e33chat/emotes：首次访问时把已有表情无损复制到新目录。 */
+    private static File legacyDir() {
         return FabricLoader.getInstance().getConfigDir().resolve("e33chat/emotes").toFile();
+    }
+
+    private static void ensureDir() {
+        File d = dir();
+        if (!d.isDirectory()) d.mkdirs();
+        if (legacyMigrated) return;
+        legacyMigrated = true;
+        File old = legacyDir();
+        if (!old.isDirectory() || old.equals(d)) return;
+        File[] files = old.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (!isImageFile(f)) continue;
+            File dest = new File(d, f.getName());
+            if (dest.exists()) continue;
+            try {
+                java.nio.file.Files.copy(f.toPath(), dest.toPath());
+            } catch (Throwable t) {
+                LOGGER.warn("[e33chat] migrate emote failed: {}", f.getName(), t);
+            }
+        }
     }
 
     public static boolean isImageFile(File f) {
@@ -55,6 +84,7 @@ public final class EmoteStore {
     public static void refresh() {
         scanned = true;
         emotes.clear();
+        ensureDir();
         File d = dir();
         File[] files = d.listFiles();
         if (files != null) {
@@ -78,6 +108,7 @@ public final class EmoteStore {
         if (!isImage(f)) return false;
         try {
             File d = dir();
+            ensureDir();
             if (!d.isDirectory() && !d.mkdirs()) return false;
             File dest = new File(d, f.getName());
             Files.copy(f.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
@@ -101,6 +132,7 @@ public final class EmoteStore {
         if (png == null || png.length == 0) return false;
         try {
             File d = dir();
+            ensureDir();
             if (!d.isDirectory() && !d.mkdirs()) return false;
             String safe = name.replaceAll("[^A-Za-z0-9._-]", "_");
             if (!safe.endsWith(".png")) safe += ".png";
@@ -121,6 +153,7 @@ public final class EmoteStore {
     public static boolean openDir() {
         try {
             File d = dir();
+            ensureDir();
             if (!d.isDirectory() && !d.mkdirs()) return false;
             if (!Desktop.isDesktopSupported()) return false;
             Desktop desktop = Desktop.getDesktop();
@@ -144,7 +177,8 @@ public final class EmoteStore {
                 byte[] body = fetchBytes(url);
                 if (body != null && body.length > 0 && body.length <= 16 * 1024 * 1024) {
                     File d = dir();
-                    if (d.isDirectory() || d.mkdirs()) {
+                    ensureDir();
+                    if (d.isDirectory()) {
                         String ext = detectExtension(body);
                         File dest = new File(d, "saved_" + System.currentTimeMillis() + ext);
                         Files.write(dest.toPath(), body);
