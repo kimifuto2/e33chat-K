@@ -121,7 +121,7 @@ public final class PublicChatOverlay {
         }
 
         int rows() {
-            return Math.max(1, lines.size()) + (imageUrl == null ? 0 : 2);
+            return Math.max(1, lines.size()) + (imageUrl == null ? 0 : 3);
         }
     }
 
@@ -484,7 +484,7 @@ public final class PublicChatOverlay {
         if (entry == null || entry.state() != ImageEntry.State.LOADED) return;
         net.minecraft.resources.Identifier tex = entry.textureAt(Util.getMillis());
         if (tex == null) return;
-        int size = 16;
+        int size = 18;
         int ix = x + 2;
         int iy = y + Math.max(1, v.lines.size()) * lineH;
         g.drawTexture(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, tex,
@@ -715,7 +715,9 @@ public final class PublicChatOverlay {
         if (parsed.images().isEmpty()) return s;
         // 小窗里图片不能直接绘制：按图片数量输出占位标识，而不是不管几张图都只给一个 [图片]。
         // 有说明文字时保留说明（如「111 [图片] [图片]」），避免小窗只剩占位符、看不到 caption。
-        String mark = Component.translatable("e33chat.image.placeholder").getString();
+        boolean emote = parsed.images().stream().allMatch(BracketCodec.ImageRef::emote);
+        String mark = Component.translatable(emote
+            ? "e33chat.emote.placeholder" : "e33chat.image.placeholder").getString();
         StringBuilder out = new StringBuilder(s);
         int n = Math.min(parsed.images().size(), 9);
         for (int i = 0; i < n; i++) {

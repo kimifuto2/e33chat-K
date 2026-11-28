@@ -221,7 +221,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     /** 真正文字气泡的命中矩形（不含图片消息末尾那条覆盖整条消息的粗略 span）。 */
     private final java.util.List<int[]> textBubbleRects = new java.util.ArrayList<>();
 
-    private record ImageHit(String url, int x, int y, int w, int h, int messageIndex) {}
+    private record ImageHit(String url, int x, int y, int w, int h, int messageIndex, boolean emote) {}
     final ChatSettingsMenu settingsMenu = new ChatSettingsMenu();
     final ChatSearchPanel searchPanel = new ChatSearchPanel();
     private EditBox searchInput;
@@ -2374,7 +2374,7 @@ quickChatInput.setVisible(true);
         if (button == 0) {
             ImageHit ih = imageAt(mouseX, mouseY);
             if (ih != null) {
-                if (doubleClick) imageViewer.open(ih.url(), false);
+                if (doubleClick) imageViewer.open(ih.url(), false, ih.emote());
                 return true;
             }
         }
@@ -2867,7 +2867,9 @@ boolean selDrag = textSelection.isDragActive();
         BracketCodec.ParseResult parsed = BracketCodec.parse(msg.content());
         if (parsed.images().isEmpty()) return ChatMessageStore.singleLine(msg.content().getString());
         String caption = parsed.textWithoutImages().getString().trim();
-        String mark = Component.translatable("e33chat.image.placeholder").getString();
+        boolean emote = parsed.images().stream().allMatch(BracketCodec.ImageRef::emote);
+        String mark = Component.translatable(emote
+            ? "e33chat.emote.placeholder" : "e33chat.image.placeholder").getString();
         return caption.isEmpty() ? mark : mark + " " + caption;
     }
 
@@ -3161,7 +3163,9 @@ boolean selDrag = textSelection.isDragActive();
         renderContextMenu(g, mouseX, mouseY);
         renderToast(g);
         renderBottomBar(g, mouseX, mouseY, getBarAlpha());
-        imageComposer.render(g, mouseX, mouseY, font, c(), panelX, panelW, barTop, getBarAlpha());
+        renderPopupWithAnim(g, imageComposer.openStartMs(), imageComposer.closeStartMs(),
+            a -> () -> imageComposer.render(g, mouseX, mouseY, font, c(),
+                panelX, panelW, barTop, getBarAlpha() * a));
         renderInputEditor(g, mouseX, mouseY);
         renderMentionPopup(g, mouseX, mouseY);
         // 弹层面板（设 ?表情/快捷/搜索）画在底栏之上，z 高一层——侧边栏 ?z 后画
@@ -4068,7 +4072,8 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
             if (!parsed.images().isEmpty()
                     && parsed.images().stream().allMatch(BracketCodec.ImageRef::emote)
                     && parsed.textWithoutImages().getString().isBlank()) {
-                h = NAME_H + font.lineHeight + 2 + EMOTE_MAX_SIZE + 2;
+                // 与图片消息的垂直呼吸感对齐：表情本身只有 32px，额外留出底部间距。
+                h = NAME_H + font.lineHeight + 2 + EMOTE_MAX_SIZE + 2 + 8;
                 msgHeightCache.put(msg, h);
                 return h;
             }
@@ -4238,7 +4243,9 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
         int avatarX, bubbleX;
         if (own) {
             avatarX = panelX + panelW - PAD - Appearance.avatarSize();
-            bubbleX = avatarX - UiTokens.AVATAR_GAP - bubbleW;
+            // 与名字/图片/表情统一：自己的正文气泡右边缘也用 AVATAR_NAME_GAP，
+            // 否则文字会比表情/图片向右多出 4px。
+            bubbleX = avatarX - UiTokens.AVATAR_NAME_GAP - bubbleW;
         } else {
             avatarX = panelX + PAD;
             bubbleX = avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP;
@@ -4562,7 +4569,7 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
             Style st = Style.EMPTY
                 .withClickEvent(new ClickEvent.OpenUrl(java.net.URI.create(ref.url())));
             clickableSpans.add(new ClickableSpan(imgX, y, w, h, st));
-            imageHits.add(new ImageHit(ref.url(), imgX, y, w, h, index));
+            imageHits.add(new ImageHit(ref.url(), imgX, y, w, h, index, ref.emote()));
             y += h + 2;
         }
 
@@ -4663,7 +4670,7 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
                 ChatBubbleTheme.alphaBlend(limited ? 0xFFFF5555 : c().textSecondary(), (int) (255 * alpha)), false);
         }
         // 表情包和图片共用一套命中：右键菜单、双击全屏都靠它。
-        imageHits.add(new ImageHit(ref.url(), emoteX, emoteY, w, h, index));
+        imageHits.add(new ImageHit(ref.url(), emoteX, emoteY, w, h, index, true));
     }
 
     private void renderLineWithClicks(UiCanvas g, FormattedCharSequence line, int x, int y, int color) {

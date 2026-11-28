@@ -1,14 +1,18 @@
 package com.niuqu.chatbubble.ui;
 
+import com.niuqu.chatbubble.ChatBubbleClientSetup;
 import com.niuqu.chatbubble.image.FullImageLoader;
 import com.niuqu.chatbubble.image.ImageEntry;
 import com.niuqu.chatbubble.compat.NativeFileDialog;
 import com.niuqu.chatbubble.render.ChatBubbleTheme;
 import com.niuqu.chatbubble.render.RoundRectRenderer;
+import com.niuqu.chatbubble.render.UiTokens;
+import com.niuqu.chatbubble.render.AnimationStyle;
+import com.niuqu.chatbubble.render.Animation;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.input.MouseButtonEvent;
 import com.niuqu.chatbubble.render.UiCanvas;
-
+import net.minecraft.network.chat.Component;
 import net.minecraft.util.Util;
 
 /** 全屏图片查看器：双击/单击图片打开；滚轮缩放、拖动平移、双击复位、Esc/背景关闭。 */
@@ -26,9 +30,18 @@ public final class ImageViewerOverlay {
     private int drawX, drawY, drawW, drawH;
     private int imageW, imageH;
     private int actionW = 80;
+    private boolean emote;
+    private long openStartMs;
+    private long closeStartMs;
+    private long saveToastUntil;
 
     public void open(String url, boolean actualSize) {
+        open(url, actualSize, false);
+    }
+
+    public void open(String url, boolean actualSize, boolean emote) {
         this.url = url;
+        this.emote = emote;
         this.visible = true;
         this.scale = 0f;
         this.panX = 0f;
@@ -37,12 +50,15 @@ public final class ImageViewerOverlay {
         this.needInit = true;
         this.startActual = actualSize;
         this.dragging = false;
+        this.openStartMs = Util.getMillis();
+        this.closeStartMs = 0L;
+        this.saveToastUntil = 0L;
     }
 
     public void close() {
-        visible = false;
+        if (!visible || closeStartMs > 0L) return;
         dragging = false;
-        url = null;
+        closeStartMs = Util.getMillis();
     }
 
     private boolean insideImage(double mx, double my) {
@@ -73,7 +89,44 @@ public final class ImageViewerOverlay {
     public void render(UiCanvas g, Font font, int mouseX, int mouseY,
                        int screenW, int screenH, ChatBubbleTheme.Colors c) {
         if (!visible) return;
-        g.fill(0, 0, screenW, screenH, ChatBubbleTheme.alphaBlend(c.panelBg(), 235));
+        long now = Util.getMillis();
+        AnimationStyle style = AnimationStyle.parse(ChatBubbleClientSetup.config().popupAnimStyle());
+        boolean animate = ChatBubbleClientSetup.config().animationEnabled()
+            && style != AnimationStyle.NONE;
+        float a = 1f;
+        boolean closing = closeStartMs > 0L;
+        if (closing) {
+            float tc = Math.max(0f, Math.min(1f,
+                (now - closeStartMs) / (float) UiTokens.POPUP_CLOSE_MS));
+            a = (1f - tc) * (1f - tc);
+            if (tc >= 1f) {
+                visible = false;
+                dragging = false;
+                url = null;
+                return;
+            }
+        } else if (animate && openStartMs > 0L) {
+            float t = Math.max(0f, Math.min(1f,
+                (now - openStartMs) / (float) UiTokens.POPUP_OPEN_MS));
+            a = Animation.styleCurve(style, t);
+        }
+        g.getMatrices().pushMatrix();
+        if (animate && style == AnimationStyle.ZOOM) {
+            float s = 0.85f + 0.15f * a;
+            g.getMatrices().translate(screenW / 2f, screenH / 2f);
+            g.getMatrices().scale(s, s);
+            g.getMatrices().translate(-screenW / 2f, -screenH / 2f);
+        } else if (animate && style == AnimationStyle.SLIDE) {
+            g.getMatrices().translate(0, (1f - a) * 10f);
+        }
+        renderBody(g, font, mouseX, mouseY, screenW, screenH, c, a);
+        g.getMatrices().popMatrix();
+    }
+
+    private void renderBody(UiCanvas g, Font font, int mouseX, int mouseY,
+                            int screenW, int screenH, ChatBubbleTheme.Colors c, float a) {
+        int a255 = Math.max(0, Math.min(255, Math.round(255f * a)));
+        g.fill(0, 0, screenW, screenH, ChatBubbleTheme.alphaBlend(c.panelBg(), Math.round(235f * a)));
         ImageEntry entry = FullImageLoader.getOrLoad(url);
         net.minecraft.resources.Identifier frame = entry != null
             ? entry.textureAt(Util.getMillis()) : null;
@@ -87,35 +140,51 @@ public final class ImageViewerOverlay {
             drawX = (int) (screenW / 2f + panX - drawW / 2f);
             drawY = (int) (screenH / 2f + panY - drawH / 2f);
             g.drawTexture(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, frame,
-                drawX, drawY, 0f, 0f, drawW, drawH, entry.width(), entry.height(), entry.width(), entry.height());
+                drawX, drawY, 0f, 0f, drawW, drawH, entry.width(), entry.height(), entry.width(), entry.height(),
+                ChatBubbleTheme.alphaBlend(0xFFFFFFFF, a255));
         } else {
             drawW = drawH = 0;
             String txt = entry != null && entry.state() == ImageEntry.State.FAILED
                 ? "图片加载失败" : "图片加载中…";
             g.drawText(font, txt, screenW / 2 - font.width(txt) / 2, screenH / 2,
-                ChatBubbleTheme.alphaBlend(c.textSecondary(), 255), false);
+                ChatBubbleTheme.alphaBlend(c.textSecondary(), a255), false);
         }
 
         int closeSize = 22;
         int cx = screenW - closeSize - 10, cy = 10;
         boolean hoverClose = mouseX >= cx && mouseX <= cx + closeSize && mouseY >= cy && mouseY <= cy + closeSize;
         RoundRectRenderer.panel(g, cx, cy, closeSize, closeSize, 6f,
-            ChatBubbleTheme.alphaBlend(hoverClose ? c.popupHover() : c.popupBg(), 255),
-            ChatBubbleTheme.alphaBlend(c.divider(), 255));
+            ChatBubbleTheme.alphaBlend(hoverClose ? c.popupHover() : c.popupBg(), a255),
+            ChatBubbleTheme.alphaBlend(c.divider(), a255));
         g.drawText(font, "✕", cx + closeSize / 2 - font.width("✕") / 2, cy + 7,
-            ChatBubbleTheme.alphaBlend(c.closeText(), 255), false);
+            ChatBubbleTheme.alphaBlend(c.closeText(), a255), false);
 
         if (url != null) {
-            String action = (url.startsWith("http://") || url.startsWith("https://"))
-                ? "在浏览器打开" : "保存图片";
+            String action;
+            if (emote) action = "保存表情";
+            else if (url.startsWith("http://") || url.startsWith("https://")) action = "在浏览器打开";
+            else action = "保存图片";
             actionW = font.width(action) + 16;
             int ox = 10, oy = screenH - 28;
             boolean hoverOpen = mouseX >= ox && mouseX <= ox + actionW && mouseY >= oy && mouseY <= oy + 18;
             RoundRectRenderer.panel(g, ox, oy, actionW, 18, 6f,
-                ChatBubbleTheme.alphaBlend(hoverOpen ? c.popupHover() : c.popupBg(), 255),
-                ChatBubbleTheme.alphaBlend(c.divider(), 255));
+                ChatBubbleTheme.alphaBlend(hoverOpen ? c.popupHover() : c.popupBg(), a255),
+                ChatBubbleTheme.alphaBlend(c.divider(), a255));
             g.drawText(font, action, ox + 8, oy + 4,
-                ChatBubbleTheme.alphaBlend(c.textPrimary(), 255), false);
+                ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
+        }
+
+        // 保存表情后的主题色圆角提示；与聊天 toast 同观感，但画在全屏层上。
+        if (saveToastUntil > Util.getMillis()) {
+            String saved = Component.translatable("e33chat.toast.saved").getString();
+            int tw = font.width(saved);
+            int tx = screenW / 2 - tw / 2;
+            int ty = screenH - 52;
+            RoundRectRenderer.panel(g, tx - 8, ty - 4, tx + tw + 8, ty + font.lineHeight + 4, 6f,
+                ChatBubbleTheme.alphaBlend(c.popupBg(), a255),
+                ChatBubbleTheme.alphaBlend(c.divider(), a255));
+            g.drawText(font, saved, tx, ty,
+                ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
         }
     }
 
@@ -130,7 +199,11 @@ public final class ImageViewerOverlay {
         if (url != null) {
             int ow = actionW, ox = 10, oy = screenH - 28;
             if (click.x() >= ox && click.x() <= ox + ow && click.y() >= oy && click.y() <= oy + 18) {
-                if (url.startsWith("http://") || url.startsWith("https://")) {
+                if (emote) {
+                    EmoteStore.saveFromUrl(url, ok -> {
+                        if (ok) saveToastUntil = Util.getMillis() + 2500L;
+                    });
+                } else if (url.startsWith("http://") || url.startsWith("https://")) {
                     com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create(url));
                 } else {
                     FullImageLoader.downloadBytes(url, bytes -> {
@@ -156,6 +229,7 @@ public final class ImageViewerOverlay {
     public boolean mouseDragged(MouseButtonEvent click, int screenW, int screenH) {
         if (!visible) return false;
         if (!dragging) {
+            // 兜底：即使按下事件被前一次 doubleClick 吞掉，只要在图片内拖动也重新开始。
             if (!insideImage(click.x(), click.y())) return false;
             dragging = true;
             dragX = click.x();
