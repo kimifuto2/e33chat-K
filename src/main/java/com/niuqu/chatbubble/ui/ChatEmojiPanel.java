@@ -770,6 +770,22 @@ public class ChatEmojiPanel {
         return true;
     }
 
+    /** 面板打开时优先于消息区滚动条命中：坐标与绘制完全同源。 */
+    public boolean pressScrollbarAt(int mx, int my, int panelX, int panelW, int barTop, int iconS, int pad) {
+        if (!visible || tab == 2) return false;
+        boolean isKaomoji = tab == 1;
+        int natural = isKaomoji ? KAO_COLS * KAO_COL_W + 8 : COLS * SLOT + 8;
+        int pw = fitWidth(natural, panelW);
+        int sendX = panelX + panelW - pad - iconS + 2;
+        int px = clampX(sendX + iconS / 2 - pw / 2, pw, panelX, panelW);
+        int py = Math.max(2, barTop - PANEL_H - 4);
+        if (mx < px || mx > px + pw || my < py || my > py + PANEL_H) return false;
+        int cy = py + TAB_H + 1;
+        int ch = PANEL_H - TAB_H - 1;
+        int totalH = isKaomoji ? kaoContentHeight(KAO_COLS) : emojiContentHeight(gridCols(pw));
+        return pressScrollbar(mx, my, px, pw, cy, ch, totalH);
+    }
+
     public boolean isScrollbarDragging() {
         return scrollbarDragging;
     }

@@ -275,6 +275,8 @@ public final class PublicChatOverlay {
             // 注意必须把首行「名字」占的 indent 与左右内边距 PAD*2 一起算进去：
             // 只算文本宽度会让气泡比文字窄一个内边距，末字顶出气泡外。
             for (String line : v.lines) w = Math.max(w, tr.getWidth(line) + v.indent + PAD * 2);
+            // 缩略图从正文左侧开始画，气泡宽度必须把 16px 图片本身算进去。
+            if (v.imageUrl != null) w = Math.max(w, 16 + PAD * 2);
             // 合并标记 xN 画在最后一行文字之后、不在 lines 里：它也要算进气泡宽度，
             // 否则短消息时 xN 会被画到气泡外面（长消息因为行宽已接近上限才看不出来）。
             if (v.dup > 1 && v.dupLabelLine == v.lines.size() - 1) {
@@ -493,7 +495,7 @@ public final class PublicChatOverlay {
         net.minecraft.util.Identifier tex = entry.textureAt(Util.getMeasuringTimeMs());
         if (tex == null) return;
         int size = 16;
-        int ix = x + v.indent;
+        int ix = x + 2;
         int iy = y + Math.max(1, v.lines.size()) * lineH;
         g.drawTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, tex,
             ix, iy, 0f, 0f, size, size, entry.width(), entry.height(), entry.width(), entry.height(),

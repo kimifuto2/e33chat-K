@@ -2184,8 +2184,16 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
             replyTargetIndex = -1; return true;
         }
 
+        // 表情面板在消息区之上：面板内的滚动条/内容必须先于消息区滚动条命中。
+        boolean clickInsideEmojiForScroll = emojiPanel.visible
+            && emojiPanel.isInsidePanel((int) mouseX, (int) mouseY, panelX, panelW, barTop, ICON_S, PAD);
+        if (button == 0 && emojiPanel.pressScrollbarAt((int) mouseX, (int) mouseY,
+                panelX, panelW, barTop, ICON_S, PAD)) {
+            return true;
+        }
+
         // Scrollbar interaction
-        if (button == 0 && maxScroll > 0) {
+        if (button == 0 && maxScroll > 0 && !clickInsideEmojiForScroll) {
             int trackX = panelX + panelW - SCROLLBAR_WIDTH;
             // 命中区比 6px 可视条宽一点（左扩 6px），不然很难抓住、容易「拖了个寂寞」
             int hitLeft = trackX - 6;
