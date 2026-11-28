@@ -30,6 +30,9 @@ public final class FullImageLoader {
     private static final int MAX_W = 2048;
     private static final int MAX_H = 2048;
     private static final int MAX_BYTES = 16 * 1024 * 1024;
+    private static final int GIF_MAX_W = 1024;
+    private static final int GIF_MAX_H = 1024;
+    private static final int GIF_MAX_FRAMES = 32;
     private static final long FAILED_RETRY_MS = 120_000L;
 
     private FullImageLoader() {}
@@ -75,7 +78,7 @@ public final class FullImageLoader {
                         if (x != null && x.state() != ImageEntry.State.LOADING) {
                             it.remove();
                             CACHE.remove(u);
-                            destroy(x.textureId());
+                            destroyAll(x.textureIds());
                             removed = true;
                             break;
                         }
@@ -84,7 +87,7 @@ public final class FullImageLoader {
                 } else {
                     LRU.removeFirst();
                     CACHE.remove(oldest);
-                    if (e != null) destroy(e.textureId());
+                    if (e != null) destroyAll(e.textureIds());
                 }
             }
         }
@@ -112,6 +115,13 @@ public final class FullImageLoader {
             if (body == null || body.length == 0 || body.length > MAX_BYTES) {
                 entry.markFailed("empty or too large");
                 return;
+            }
+            if (GifDecoder.isGif(body)) {
+                GifDecoder.DecodedGif gif = GifDecoder.decode(body, GIF_MAX_W, GIF_MAX_H, GIF_MAX_FRAMES);
+                if (gif != null && gif.frames().size() > 1) {
+                    uploadGif(url, entry, gif);
+                    return;
+                }
             }
             RasterImageDecoder.DecodedImage decoded = RasterImageDecoder.decode(body);
             if (decoded == null) {
@@ -155,6 +165,44 @@ public final class FullImageLoader {
         }
     }
 
+    private static void uploadGif(String url, ImageEntry entry, GifDecoder.DecodedGif gif) {
+        java.util.List<NativeImage> images = new java.util.ArrayList<>(gif.frames().size());
+        java.util.List<Integer> delays = new java.util.ArrayList<>(gif.frames().size());
+        try {
+            for (GifDecoder.Frame frame : gif.frames()) {
+                images.add(RasterImageDecoder.fromBufferedImage(frame.image()));
+                delays.add(frame.delayMs());
+            }
+        } catch (Throwable t) {
+            for (NativeImage image : images) image.close();
+            entry.markFailed("gif convert: " + t);
+            return;
+        }
+        Minecraft.getInstance().execute(() -> {
+            if (entry.state() != ImageEntry.State.LOADING) {
+                for (NativeImage image : images) image.close();
+                return;
+            }
+            try {
+                TextureManager tm = Minecraft.getInstance().getTextureManager();
+                for (Identifier old : entry.textureIds()) tm.release(old);
+                java.util.List<Identifier> ids = new java.util.ArrayList<>(images.size());
+                for (int i = 0; i < images.size(); i++) {
+                    Identifier id = Identifier.fromNamespaceAndPath("e33chat", "img_full/" + Math.abs(url.hashCode()) + "/f" + i);
+                    tm.release(id);
+                    tm.register(id, new DynamicTexture(() -> "e33chat_full_gif", images.get(i)));
+                    ids.add(id);
+                }
+                entry.markLoadedFrames(ids, delays, gif.width(), gif.height());
+                LOGGER.info("[e33chat] full gif OK {} -> {} frames {}x{}",
+                    url, ids.size(), gif.width(), gif.height());
+            } catch (Throwable t) {
+                for (NativeImage image : images) image.close();
+                entry.markFailed("gif upload: " + t);
+            }
+        });
+    }
+
     /** 下载原图字节（保存图片按钮用）；回调在渲染线程。 */
     public static void downloadBytes(String url, java.util.function.Consumer<byte[]> callback) {
         if (url == null || url.isBlank() || !ImageLoader.isUsableUrl(url)) {
@@ -191,5 +239,13 @@ public final class FullImageLoader {
         if (id == null) return;
         Minecraft.getInstance().execute(() ->
             Minecraft.getInstance().getTextureManager().release(id));
+    }
+
+    private static void destroyAll(java.util.List<Identifier> ids) {
+        if (ids == null || ids.isEmpty()) return;
+        Minecraft.getInstance().execute(() -> {
+            TextureManager tm = Minecraft.getInstance().getTextureManager();
+            for (Identifier id : ids) tm.release(id);
+        });
     }
 }
