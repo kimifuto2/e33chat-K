@@ -389,5 +389,6 @@
   "e33chat.group.transfer_denied": "转让失败：只有群主可以把群主转让给群内成员",
   "e33chat.emoji.recent": "常用",
   "e33chat.context.save": "保存",
-  "e33chat.toast.saved": "表情包已保存"
+  "e33chat.toast.saved": "表情包已保存",
+  "e33chat.emote.placeholder": "表情"
 }

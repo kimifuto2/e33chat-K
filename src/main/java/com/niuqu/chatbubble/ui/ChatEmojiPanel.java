@@ -468,8 +468,12 @@ public class ChatEmojiPanel {
                         com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textMuted(), a255));
                     com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, bx + 1, by + 1, bx + bs - 1, by + bs - 1, 3f,
                         com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.inputBg(), a255));
-                    com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, bx + 1, by + 1, bx + bs - 1, by + bs - 1, 3f,
-                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), a255));
+                    boolean closeHover = mouseX >= bx && mouseX <= bx + bs
+                        && mouseY >= by && mouseY <= by + bs;
+                    if (closeHover) {
+                        com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, bx + 1, by + 1, bx + bs - 1, by + bs - 1, 3f,
+                            com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), a255));
+                    }
                     g.getMatrices().pushMatrix();
                     g.getMatrices().translate(bx + bs / 2f, by + bs / 2f);
                     g.drawText(font, "✕", -font.getWidth("✕") / 2, -font.fontHeight / 2,

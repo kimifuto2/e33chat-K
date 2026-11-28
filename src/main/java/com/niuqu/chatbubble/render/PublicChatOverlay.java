@@ -121,7 +121,7 @@ public final class PublicChatOverlay {
         }
 
         int rows() {
-            return Math.max(1, lines.size()) + (imageUrl == null ? 0 : 2);
+            return Math.max(1, lines.size()) + (imageUrl == null ? 0 : 3);
         }
     }
 
@@ -276,7 +276,7 @@ public final class PublicChatOverlay {
             // 只算文本宽度会让气泡比文字窄一个内边距，末字顶出气泡外。
             for (String line : v.lines) w = Math.max(w, tr.getWidth(line) + v.indent + PAD * 2);
             // 缩略图从正文左侧开始画，气泡宽度必须把 16px 图片本身算进去。
-            if (v.imageUrl != null) w = Math.max(w, 16 + PAD * 2);
+            if (v.imageUrl != null) w = Math.max(w, 18 + PAD * 2);
             // 合并标记 xN 画在最后一行文字之后、不在 lines 里：它也要算进气泡宽度，
             // 否则短消息时 xN 会被画到气泡外面（长消息因为行宽已接近上限才看不出来）。
             if (v.dup > 1 && v.dupLabelLine == v.lines.size() - 1) {
@@ -494,7 +494,7 @@ public final class PublicChatOverlay {
         if (entry == null || entry.state() != ImageEntry.State.LOADED) return;
         net.minecraft.util.Identifier tex = entry.textureAt(Util.getMeasuringTimeMs());
         if (tex == null) return;
-        int size = 16;
+        int size = 18;
         int ix = x + 2;
         int iy = y + Math.max(1, v.lines.size()) * lineH;
         g.drawTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, tex,
@@ -726,7 +726,9 @@ public final class PublicChatOverlay {
         if (parsed.images().isEmpty()) return s;
         // 小窗里图片不能直接绘制：按图片数量输出占位标识，而不是不管几张图都只给一个 [图片]。
         // 有说明文字时保留说明（如「111 [图片] [图片]」），避免小窗只剩占位符、看不到 caption。
-        String mark = Text.translatable("e33chat.image.placeholder").getString();
+        boolean emote = parsed.images().stream().allMatch(BracketCodec.ImageRef::emote);
+        String mark = Text.translatable(emote
+            ? "e33chat.emote.placeholder" : "e33chat.image.placeholder").getString();
         StringBuilder out = new StringBuilder(s);
         int n = Math.min(parsed.images().size(), 9);
         for (int i = 0; i < n; i++) {

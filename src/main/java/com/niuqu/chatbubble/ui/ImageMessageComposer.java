@@ -30,12 +30,32 @@ public final class ImageMessageComposer {
     private final List<File> files = new ArrayList<>();
     /** 复制聊天里的图片后直接粘贴：保留远端 URL，不把它退化成文字代码。 */
     private final List<String> remoteUrls = new ArrayList<>();
+    /** 关闭动画使用的一份快照：clear/remove 后仍能画出旧内容。 */
+    private final List<File> closingFiles = new ArrayList<>();
+    private final List<String> closingUrls = new ArrayList<>();
+    private long openStartMs;
+    private long closeStartMs;
 
     /** 是否还有待发送图片（本地选择 + 远端 URL）。 */
     public boolean hasImages() { return !files.isEmpty() || !remoteUrls.isEmpty(); }
     public boolean hasFiles() { return !files.isEmpty(); }
     public boolean isFull() { return size() >= MAX_IMAGES; }
     public int size() { return files.size() + remoteUrls.size(); }
+    public long openStartMs() { return openStartMs; }
+    public long closeStartMs() { return closeStartMs; }
+
+    private void rememberForClose() {
+        closingFiles.clear();
+        closingFiles.addAll(files);
+        closingUrls.clear();
+        closingUrls.addAll(remoteUrls);
+        closeStartMs = System.currentTimeMillis();
+    }
+
+    private boolean hasRenderable() {
+        return hasImages() || closeStartMs > 0L;
+    }
+
     public List<File> files() { return new ArrayList<>(files); }
     public List<String> urls() { return new ArrayList<>(remoteUrls); }
 
@@ -46,7 +66,12 @@ public final class ImageMessageComposer {
         if (!(u.startsWith("http://") || u.startsWith("https://")
                 || u.startsWith("e33chat://media/"))) return false;
         if (remoteUrls.contains(u) || files.stream().anyMatch(f -> u.equals(f.getPath()))) return false;
+        boolean wasEmpty = !hasImages();
         remoteUrls.add(u);
+        if (wasEmpty) openStartMs = System.currentTimeMillis();
+        closingFiles.clear();
+        closingUrls.clear();
+        closeStartMs = 0L;
         return true;
     }
 
@@ -62,7 +87,12 @@ public final class ImageMessageComposer {
         for (File old : files) {
             if (old.equals(f)) return false;
         }
+        boolean wasEmpty = !hasImages();
         files.add(f);
+        if (wasEmpty) openStartMs = System.currentTimeMillis();
+        closingFiles.clear();
+        closingUrls.clear();
+        closeStartMs = 0L;
         return true;
     }
 
@@ -75,6 +105,8 @@ public final class ImageMessageComposer {
 
     public void remove(int index) {
         if (index < 0) return;
+        boolean last = size() <= 1;
+        if (last) rememberForClose();
         if (index < files.size()) files.remove(index);
         else {
             int r = index - files.size();
@@ -82,7 +114,11 @@ public final class ImageMessageComposer {
         }
     }
 
-    public void clear() { files.clear(); remoteUrls.clear(); }
+    public void clear() {
+        if (hasImages()) rememberForClose();
+        files.clear();
+        remoteUrls.clear();
+    }
 
     public static boolean isImage(File f) {
         if (f == null) return false;
@@ -108,7 +144,12 @@ public final class ImageMessageComposer {
     public void render(DrawContext g, int mouseX, int mouseY,
                        TextRenderer font, ChatBubbleTheme.Colors c,
                        int panelX, int panelW, int barTop, float alpha) {
-        if (!hasImages()) return;
+        if (!hasRenderable()) return;
+        boolean live = hasImages();
+        java.util.List<File> drawFiles = live ? files : closingFiles;
+        java.util.List<String> drawUrls = live ? remoteUrls : closingUrls;
+        int drawCount = drawFiles.size() + drawUrls.size();
+        if (drawCount <= 0) { closeStartMs = 0L; return; }
         int a255 = (int) (255 * alpha);
         int y = stripY(barTop);
         int x = panelX + 2;
@@ -119,11 +160,11 @@ public final class ImageMessageComposer {
             ChatBubbleTheme.alphaBlend(c.divider(), a255));
 
         int ts = thumbSize(panelW);
-        int total = size() + (isFull() ? 0 : 1);
+        int total = drawCount + (live && !isFull() ? 1 : 0);
         int contentW = total * ts + (total - 1) * GAP;
         int startX = panelX + (panelW - contentW) / 2;
         int ty = y + (h - ts) / 2;
-        for (int i = 0; i < size(); i++) {
+        for (int i = 0; i < drawCount; i++) {
             int ex = startX + i * (ts + GAP);
             boolean hover = mouseX >= ex && mouseX <= ex + ts && mouseY >= ty && mouseY <= ty + ts;
             if (hover) {
@@ -131,10 +172,10 @@ public final class ImageMessageComposer {
                     ChatBubbleTheme.alphaBlend(c.popupHover(), a255));
             }
             Identifier tex;
-            if (i < files.size()) {
-                tex = EmoteStore.texture(files.get(i));
+            if (i < drawFiles.size()) {
+                tex = EmoteStore.texture(drawFiles.get(i));
             } else {
-                ImageEntry entry = ImageLoader.getOrLoad(remoteUrls.get(i - files.size()));
+                ImageEntry entry = ImageLoader.getOrLoad(drawUrls.get(i - drawFiles.size()));
                 tex = entry.state() == ImageEntry.State.LOADED ? entry.textureId() : null;
             }
             if (tex != null) {
@@ -165,8 +206,8 @@ public final class ImageMessageComposer {
                 g.getMatrices().popMatrix();
             }
         }
-        if (!isFull()) {
-            int ex = startX + size() * (ts + GAP);
+        if (live && !isFull()) {
+            int ex = startX + drawCount * (ts + GAP);
             boolean hover = mouseX >= ex && mouseX <= ex + ts && mouseY >= ty && mouseY <= ty + ts;
             if (hover) {
                 RoundRectRenderer.fill(g, ex - 1, ty - 1, ex + ts + 1, ty + ts + 1, 4f,
@@ -179,6 +220,12 @@ public final class ImageMessageComposer {
             g.drawText(font, "+", -font.getWidth("+") / 2, -font.fontHeight / 2,
                 ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
             g.getMatrices().popMatrix();
+        }
+        if (!live && closeStartMs > 0L
+            && System.currentTimeMillis() - closeStartMs >= 150L) {
+            closeStartMs = 0L;
+            closingFiles.clear();
+            closingUrls.clear();
         }
     }
 

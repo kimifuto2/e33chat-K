@@ -389,5 +389,6 @@
   "e33chat.group.transfer_denied": "Transfer failed: only the owner can transfer ownership to a member.",
   "e33chat.emoji.recent": "Recent",
   "e33chat.context.save": "Save",
-  "e33chat.toast.saved": "Emote saved"
+  "e33chat.toast.saved": "Emote saved",
+  "e33chat.emote.placeholder": "Emote"
 }
