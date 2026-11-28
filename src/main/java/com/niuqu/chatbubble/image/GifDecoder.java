@@ -51,7 +51,13 @@ public final class GifDecoder {
 
     /** Decode and scale; null means "not a usable GIF". */
     public static DecodedGif decode(byte[] bytes, int maxW, int maxH) {
+        return decode(bytes, maxW, maxH, MAX_FRAMES);
+    }
+
+    /** Decode and scale, keeping at most {@code maxFrames} uniformly sampled frames. */
+    public static DecodedGif decode(byte[] bytes, int maxW, int maxH, int maxFrames) {
         if (!isGif(bytes)) return null;
+        int frameLimit = Math.max(1, maxFrames);
         try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
             if (!readers.hasNext()) return null;
@@ -60,7 +66,7 @@ public final class GifDecoder {
                 reader.setInput(in, false, true);
                 int frameCount = reader.getNumImages(true);
                 if (frameCount <= 0 || frameCount > MAX_INPUT_FRAMES) return null;
-                int sampleEvery = Math.max(1, (frameCount + MAX_FRAMES - 1) / MAX_FRAMES);
+                int sampleEvery = Math.max(1, (frameCount + frameLimit - 1) / frameLimit);
 
                 int screenW = reader.getWidth(0);
                 int screenH = reader.getHeight(0);
@@ -88,7 +94,7 @@ public final class GifDecoder {
                 int previousDisposal = 1;
                 int previousX = 0, previousY = 0, previousW = 0, previousH = 0;
 
-                List<Frame> frames = new ArrayList<>(Math.min(frameCount, MAX_FRAMES));
+                List<Frame> frames = new ArrayList<>(Math.min(frameCount, frameLimit));
                 int totalMs = 0;
                 int pendingDelay = 0;
                 for (int i = 0; i < frameCount; i++) {
