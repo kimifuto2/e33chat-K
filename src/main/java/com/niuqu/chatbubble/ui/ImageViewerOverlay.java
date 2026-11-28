@@ -3,6 +3,7 @@ package com.niuqu.chatbubble.ui;
 import com.niuqu.chatbubble.ChatBubbleClientSetup;
 import com.niuqu.chatbubble.image.FullImageLoader;
 import com.niuqu.chatbubble.image.ImageEntry;
+import com.niuqu.chatbubble.image.ImageFolderStore;
 import com.niuqu.chatbubble.compat.NativeFileDialog;
 import com.niuqu.chatbubble.render.ChatBubbleTheme;
 import com.niuqu.chatbubble.render.RoundRectRenderer;
@@ -35,6 +36,7 @@ public final class ImageViewerOverlay {
     private long closeStartMs;
     private long saveToastUntil;
     private long saveToastStartMs;
+    private String saveToastKey = "e33chat.toast.saved";
 
     public void open(String url, boolean actualSize) {
         open(url, actualSize, false);
@@ -194,7 +196,7 @@ public final class ImageViewerOverlay {
                 ta = (1f - t) * (1f - t);
             }
             if (ta > 0.01f) {
-                String saved = Component.translatable("e33chat.toast.saved").getString();
+                String saved = Component.translatable(saveToastKey).getString();
                 int tw = font.width(saved);
                 int tx = screenW / 2 - tw / 2;
                 int ty = screenH - 52;
@@ -233,6 +235,7 @@ public final class ImageViewerOverlay {
                     EmoteStore.saveFromUrl(url, ok -> {
                         if (ok) {
                             long now = Util.getMillis();
+                            saveToastKey = "e33chat.toast.saved";
                             saveToastStartMs = now;
                             saveToastUntil = now + 2500L;
                         }
@@ -241,7 +244,14 @@ public final class ImageViewerOverlay {
                     Util.getPlatform().openUri(java.net.URI.create(url));
                 } else {
                     FullImageLoader.downloadBytes(url, bytes -> {
-                        if (bytes != null) NativeFileDialog.saveImage(bytes, "e33chat-image");
+                        if (bytes != null) ImageFolderStore.saveBytes(bytes, ok -> {
+                            if (ok) {
+                                long now = Util.getMillis();
+                                saveToastKey = "e33chat.toast.image_saved";
+                                saveToastStartMs = now;
+                                saveToastUntil = now + 2500L;
+                            }
+                        });
                     });
                 }
                 return true;

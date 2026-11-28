@@ -82,7 +82,8 @@ public final class GroupUi {
             PANEL_RADIUS + 1, a(c.textMuted(), 0x55));
         RoundRectRenderer.fill(g, x + off, y + off, x + w + off, y + h + off,
             PANEL_RADIUS, a(0x000000, shadowA));
-        RoundRectRenderer.fill(g, x, y, x + w, y + h, PANEL_RADIUS, a(c.panelBg()));
+        // 群聊创建/设置卡片不透明；右键二级菜单仍使用自己的半透明 contextBg。
+        RoundRectRenderer.fill(g, x, y, x + w, y + h, PANEL_RADIUS, a(c.panelBg(), 0xFF));
     }
 
     /** 一条分隔线（1px，主题 divider 色）。 */
