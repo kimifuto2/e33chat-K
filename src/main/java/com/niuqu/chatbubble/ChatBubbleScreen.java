@@ -4136,9 +4136,9 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
             if (!parsed.images().isEmpty()
                     && parsed.images().stream().allMatch(BracketCodec.ImageRef::emote)
                     && parsed.textWithoutImages().getString().isBlank()) {
-                // 与图片消息的垂直呼吸感对齐：表情本身只有 32px，额外留出底部间距，
-                // 否则连续发送两张表情时两条消息会贴得过近。
-                h = NAME_H + textRenderer.fontHeight + 2 + EMOTE_MAX_SIZE + 2 + 8;
+                // 与图片消息同一套间距：高度 = 名字行 + 实际显示高度 + 2。
+                // 不再额外加底部留白（之前 +8 导致连续表情离得太远）。
+                h = NAME_H + emoteEdgeHeight(parsed.images().get(0).url()) + 2;
                 msgHeightCache.put(msg, h);
                 return h;
             }
@@ -4183,6 +4183,21 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
         int guiScale = Math.max(1, (int) Math.round(client.getWindow().getScaleFactor()));
         int cap = Math.min(IMAGE_MAX_GUI, Math.max(80, IMAGE_MAX_PHYSICAL / guiScale));
         return Math.min(usable, cap);
+    }
+
+    /** 表情在聊天里实际占用的高度（与 renderEmoteMessage 的 maxE/ratio 完全同源）。 */
+    private int emoteEdgeHeight(String url) {
+        int maxE = Math.max(16, Math.min(EMOTE_MAX_SIZE,
+            panelW - Appearance.avatarSize() - PAD * 2 - 16));
+        ImageEntry entry = ImageLoader.getOrLoad(url);
+        if (entry != null && entry.state() == ImageEntry.State.LOADED
+            && entry.width() > 0 && entry.height() > 0) {
+            float ratio = Math.min((float) maxE / entry.width(),
+                (float) maxE / entry.height());
+            ratio = Math.min(1f, ratio);
+            return Math.max(1, (int) (entry.height() * ratio));
+        }
+        return maxE;
     }
 
     private int imageEdgeHeight(String url) {
