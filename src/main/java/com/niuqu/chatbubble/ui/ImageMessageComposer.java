@@ -29,7 +29,7 @@ public final class ImageMessageComposer {
     public static final int CLICK_NONE = -1;
     public static final int CLICK_ADD = -2;
 
-    private static final int GAP = 4;
+    private static final int GAP = 8;
 
     private final List<File> files = new ArrayList<>();
     /** 复制聊天里的图片后直接粘贴：保留远端 URL，不把它退化成文字代码。 */
