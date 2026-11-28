@@ -75,7 +75,9 @@ public final class ImageViewerOverlay {
         if (!visible) return;
         g.fill(0, 0, screenW, screenH, ChatBubbleTheme.alphaBlend(c.panelBg(), 235));
         ImageEntry entry = FullImageLoader.getOrLoad(url);
-        if (entry != null && entry.state() == ImageEntry.State.LOADED && entry.textureId() != null
+        net.minecraft.resources.Identifier frame = entry != null
+            ? entry.textureAt(Util.getMillis()) : null;
+        if (entry != null && entry.state() == ImageEntry.State.LOADED && frame != null
             && entry.width() > 0 && entry.height() > 0) {
             applyFit(screenW, screenH, entry);
             imageW = entry.width();
@@ -84,7 +86,7 @@ public final class ImageViewerOverlay {
             drawH = Math.max(1, (int) (imageH * scale));
             drawX = (int) (screenW / 2f + panX - drawW / 2f);
             drawY = (int) (screenH / 2f + panY - drawH / 2f);
-            g.drawTexture(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, entry.textureId(),
+            g.drawTexture(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, frame,
                 drawX, drawY, 0f, 0f, drawW, drawH, entry.width(), entry.height(), entry.width(), entry.height());
         } else {
             drawW = drawH = 0;

@@ -2246,11 +2246,9 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
                         java.io.File f = new java.io.File(emojiText.substring(11));
                         if (f.isFile()) EmoteStore.remove(f);
                     } else if (emojiText.equals("@EMOTE_ADD")) {
-                        NativeFileDialog.pickImage(f -> {
-                            if (f == null || !f.isFile()) return;
-                            if (EmoteStore.isFull()) return;
-                            EmoteStore.add(f);
-                        });
+                        // 全局表情文件夹：直接打开资源管理器，不再弹选择图片对话框。
+                        EmoteStore.refresh();
+                        EmoteStore.openDir();
                     } else if (inputEditorOpen) {
                         int pos = Mth.clamp(inputEditorCursor, 0, inputEditorText.length());
                         inputEditorText = inputEditorText.substring(0, pos) + emojiText

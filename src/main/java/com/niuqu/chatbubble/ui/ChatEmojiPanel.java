@@ -461,13 +461,21 @@ public class ChatEmojiPanel {
                         ey + (EMOTE_SLOT - font.lineHeight) / 2,
                         com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textMuted(), a255), false);
                 if (hover) {
-                    int bx = ex + EMOTE_SLOT - 11;
-                    int by = ey + 1;
+                    // 与发送图片的删除键完全同构：外圈 1px + 内层圆角底 + 字形真居中。
                     int bs = 10;
-                    com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, bx, by, bx + bs, by + bs, 3f,
-                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), (int) (255 * alpha)));
-                    g.drawText(font, "✕", bx + (bs - font.width("✕")) / 2,
-                        by + (bs - font.lineHeight) / 2, c.closeText(), false);
+                    int bx = ex + EMOTE_SLOT - bs;
+                    int by = ey;
+                    com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, bx, by, bx + bs, by + bs, 4f,
+                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textMuted(), a255));
+                    com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, bx + 1, by + 1, bx + bs - 1, by + bs - 1, 3f,
+                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.inputBg(), a255));
+                    com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, bx + 1, by + 1, bx + bs - 1, by + bs - 1, 3f,
+                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), a255));
+                    g.getMatrices().pushMatrix();
+                    g.getMatrices().translate(bx + bs / 2f, by + bs / 2f);
+                    g.drawText(font, "✕", -font.width("✕") / 2, -font.lineHeight / 2,
+                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.closeText(), a255), false);
+                    g.getMatrices().popMatrix();
                 }
             } else {
                 g.drawText(font, "+", ex + EMOTE_SLOT / 2 - 3,
@@ -896,8 +904,8 @@ public class ChatEmojiPanel {
                 java.io.File f = emotes.get(idx);
                 int ex = px + 4 + col * EMOTE_SLOT;
                 int ey = cy + 2 - scroll + row * EMOTE_SLOT;
-                if (mx >= ex + EMOTE_SLOT - 11 && mx <= ex + EMOTE_SLOT - 1
-                    && my >= ey + 1 && my <= ey + 11)
+                if (mx >= ex + EMOTE_SLOT - 10 && mx <= ex + EMOTE_SLOT
+                    && my >= ey && my <= ey + 10)
                     return "@EMOTE_DEL:" + f.getAbsolutePath();
                 return "@EMOTE:" + f.getAbsolutePath();
             }
