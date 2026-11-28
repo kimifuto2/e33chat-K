@@ -461,10 +461,13 @@ public class ChatEmojiPanel {
                         ey + (EMOTE_SLOT - font.lineHeight) / 2,
                         com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textMuted(), a255), false);
                 if (hover) {
-                    com.niuqu.chatbubble.texture.ColoredTextureRenderer.drawWithAlpha(g,
-                        com.niuqu.chatbubble.texture.UiTextureManager.rl(com.niuqu.chatbubble.texture.UiElement.CLOSE_BG),
-                        ex + EMOTE_SLOT - 10, ey, 10, 10, alpha);
-                    g.drawText(font, "✕", ex + EMOTE_SLOT - 8, ey + 1, c.closeText(), false);
+                    int bx = ex + EMOTE_SLOT - 11;
+                    int by = ey + 1;
+                    int bs = 10;
+                    com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, bx, by, bx + bs, by + bs, 3f,
+                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), (int) (255 * alpha)));
+                    g.drawText(font, "✕", bx + (bs - font.width("✕")) / 2,
+                        by + (bs - font.lineHeight) / 2, c.closeText(), false);
                 }
             } else {
                 g.drawText(font, "+", ex + EMOTE_SLOT / 2 - 3,
@@ -473,6 +476,8 @@ public class ChatEmojiPanel {
             }
         }
         g.disableScissor();
+        maxScroll = Math.max(0, totalH - ch + 4);
+        drawScrollbar(g, c, px, pw, cy, ch, totalH, scroll, maxScroll, alpha);
     }
 
     private void drawScrollbar(UiCanvas g, ChatBubbleTheme.Colors c,
@@ -501,6 +506,12 @@ public class ChatEmojiPanel {
         List<String> all = RecentEmojiStore.emoji();
         int limit = Math.min(EMOJI_RECENT_MAX, Math.max(1, cols) * 2);
         return all.size() > limit ? all.subList(0, limit) : all;
+    }
+
+    private static int emoteContentHeight(int pw) {
+        int cols = Math.max(1, (pw - 8) / EMOTE_SLOT);
+        int n = EmoteStore.list().size() + 1;
+        return ((n + cols - 1) / cols) * EMOTE_SLOT + 4;
     }
 
     private static int emojiContentHeight(int cols) {
@@ -773,9 +784,11 @@ public class ChatEmojiPanel {
 
     /** 面板打开时优先于消息区滚动条命中：坐标与绘制完全同源。 */
     public boolean pressScrollbarAt(int mx, int my, int panelX, int panelW, int barTop, int iconS, int pad) {
-        if (!visible || tab == 2) return false;
+        if (!visible) return false;
         boolean isKaomoji = tab == 1;
-        int natural = isKaomoji ? KAO_COLS * KAO_COL_W + 8 : COLS * SLOT + 8;
+        boolean isCustom = tab == 2;
+        int natural = isKaomoji ? KAO_COLS * KAO_COL_W + 8
+            : isCustom ? EMOTE_COLS * EMOTE_SLOT + 8 : COLS * SLOT + 8;
         int pw = fitWidth(natural, panelW);
         int sendX = panelX + panelW - pad - iconS + 2;
         int px = clampX(sendX + iconS / 2 - pw / 2, pw, panelX, panelW);
@@ -783,7 +796,8 @@ public class ChatEmojiPanel {
         if (mx < px || mx > px + pw || my < py || my > py + PANEL_H) return false;
         int cy = py + TAB_H + 1;
         int ch = PANEL_H - TAB_H - 1;
-        int totalH = isKaomoji ? kaoContentHeight(KAO_COLS) : emojiContentHeight(gridCols(pw));
+        int totalH = isKaomoji ? kaoContentHeight(KAO_COLS)
+            : isCustom ? emoteContentHeight(pw) : emojiContentHeight(gridCols(pw));
         return pressScrollbar(mx, my, px, pw, cy, ch, totalH);
     }
 
@@ -843,16 +857,19 @@ public class ChatEmojiPanel {
         if (my < py + TAB_H) {
             int tabW = pw / 3;
             int t = (mx - px) / tabW;
-            if (t >= 0 && t <= 2) { tab = t; scroll = 0; }
+            if (t >= 0 && t <= 2) {
+                tab = t;
+                scroll = 0;
+                if (t == 2) EmoteStore.refresh();
+            }
             return "";
         }
 
         int cy = py + TAB_H + 1;
         int ch = PANEL_H - TAB_H - 1;
-        if (!isCustom) {
-            int totalH = isKaomoji ? kaoContentHeight(KAO_COLS) : emojiContentHeight(gridCols(pw));
-            if (pressScrollbar(mx, my, px, pw, cy, ch, totalH)) return "";
-        }
+        int totalH = isKaomoji ? kaoContentHeight(KAO_COLS)
+            : isCustom ? emoteContentHeight(pw) : emojiContentHeight(gridCols(pw));
+        if (pressScrollbar(mx, my, px, pw, cy, ch, totalH)) return "";
         if (isKaomoji) {
             int hit = kaoIndexAt(mx, my, px, cy, pw, scroll);
             if (hit == Integer.MIN_VALUE) return null;
@@ -879,8 +896,8 @@ public class ChatEmojiPanel {
                 java.io.File f = emotes.get(idx);
                 int ex = px + 4 + col * EMOTE_SLOT;
                 int ey = cy + 2 - scroll + row * EMOTE_SLOT;
-                if (mx >= ex + EMOTE_SLOT - 10 && mx <= ex + EMOTE_SLOT
-                    && my >= ey && my <= ey + 10)
+                if (mx >= ex + EMOTE_SLOT - 11 && mx <= ex + EMOTE_SLOT - 1
+                    && my >= ey + 1 && my <= ey + 11)
                     return "@EMOTE_DEL:" + f.getAbsolutePath();
                 return "@EMOTE:" + f.getAbsolutePath();
             }

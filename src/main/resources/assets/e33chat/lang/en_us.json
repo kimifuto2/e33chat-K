@@ -387,5 +387,7 @@
   "e33chat.group.settings.transfer_no_response": "Server did not confirm the transfer; update the server to 3.2.2+",
   "e33chat.group.settings.transfer_unsupported": "Server does not support ownership transfer (3.2.2+ required)",
   "e33chat.group.transfer_denied": "Transfer failed: only the owner can transfer ownership to a member.",
-  "e33chat.emoji.recent": "Recent"
+  "e33chat.emoji.recent": "Recent",
+  "e33chat.context.save": "Save",
+  "e33chat.toast.saved": "Emote saved"
 }
