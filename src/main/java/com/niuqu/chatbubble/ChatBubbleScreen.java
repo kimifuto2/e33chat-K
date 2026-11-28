@@ -365,6 +365,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     private static final int EMOTE_MAX_SIZE = 32;
     private static final int IMAGE_MAX_GUI = 160;
     private static final int IMAGE_MAX_PHYSICAL = 320;
+    /** 一条消息内多张图片的垂直间距。 */
+    private static final int IMAGE_STACK_GAP = 8;
 
     // ── 第 4 轮：进群邀请消息里的「接受 / 拒绝」按钮（自绘，不走 ClickEvent）──────────
     // 复用 GroupUi.button 的圆角描边样式（与群设置/新建群聊的按钮同一套观感），
@@ -4082,7 +4084,7 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
                 int textH = imgLines.isEmpty() || parsed.textWithoutImages().getString().isBlank() ? 0
                     : imgLines.size() * font.lineHeight + BUBBLE_PAD_Y * 2 + 2;
                 int imgH = 0;
-                for (var ref : parsed.images()) imgH += imageEdgeHeight(ref.url()) + 2;
+                for (var ref : parsed.images()) imgH += imageEdgeHeight(ref.url()) + IMAGE_STACK_GAP;
                 h = NAME_H + textH + imgH;
                 if (msg.replyContent() != null) h += font.lineHeight + 7;
                 msgHeightCache.put(msg, h);
@@ -4585,7 +4587,7 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
                 .withClickEvent(new ClickEvent.OpenUrl(java.net.URI.create(ref.url())));
             clickableSpans.add(new ClickableSpan(imgX, y, w, h, st));
             imageHits.add(new ImageHit(ref.url(), imgX, y, w, h, index, ref.emote()));
-            y += h + 2;
+            y += h + IMAGE_STACK_GAP;
         }
 
         if (msg.duplicateCount() > 1) {
