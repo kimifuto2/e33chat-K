@@ -34,6 +34,7 @@ public final class ImageViewerOverlay {
     private long openStartMs;
     private long closeStartMs;
     private long saveToastUntil;
+    private long saveToastStartMs;
 
     public void open(String url, boolean actualSize) {
         open(url, actualSize, false);
@@ -53,6 +54,7 @@ public final class ImageViewerOverlay {
         this.openStartMs = Util.getMillis();
         this.closeStartMs = 0L;
         this.saveToastUntil = 0L;
+        this.saveToastStartMs = 0L;
     }
 
     public void close() {
@@ -174,18 +176,45 @@ public final class ImageViewerOverlay {
                 ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
         }
 
-        // 保存表情后的主题色圆角提示；与聊天 toast 同观感，但画在全屏层上。
-        if (saveToastUntil > Util.getMillis()) {
-            String saved = Component.translatable("e33chat.toast.saved").getString();
-            int tw = font.width(saved);
-            int tx = screenW / 2 - tw / 2;
-            int ty = screenH - 52;
-            int toastA = Math.min(a255, 190);
-            RoundRectRenderer.panel(g, tx - 8, ty - 4, tw + 16, font.lineHeight + 8, 6f,
-                ChatBubbleTheme.alphaBlend(c.popupBg(), toastA),
-                ChatBubbleTheme.alphaBlend(c.divider(), Math.min(toastA, 160)));
-            g.drawText(font, saved, tx, ty,
-                ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
+        // 保存表情后的主题色圆角提示；显示/消失都走 popup 动画。
+        long toastNow = Util.getMillis();
+        long remain = saveToastUntil - toastNow;
+        if (saveToastStartMs > 0L && remain > 0L) {
+            AnimationStyle toastStyle = AnimationStyle.parse(ChatBubbleClientSetup.config().popupAnimStyle());
+            boolean toastAnimate = ChatBubbleClientSetup.config().animationEnabled()
+                && toastStyle != AnimationStyle.NONE;
+            float ta = 1f;
+            if (toastAnimate && toastNow - saveToastStartMs < UiTokens.POPUP_OPEN_MS) {
+                float t = Math.max(0f, Math.min(1f,
+                    (toastNow - saveToastStartMs) / (float) UiTokens.POPUP_OPEN_MS));
+                ta = Animation.styleCurve(toastStyle, t);
+            } else if (toastAnimate && remain < UiTokens.POPUP_CLOSE_MS) {
+                float t = Math.max(0f, Math.min(1f,
+                    1f - remain / (float) UiTokens.POPUP_CLOSE_MS));
+                ta = (1f - t) * (1f - t);
+            }
+            if (ta > 0.01f) {
+                String saved = Component.translatable("e33chat.toast.saved").getString();
+                int tw = font.width(saved);
+                int tx = screenW / 2 - tw / 2;
+                int ty = screenH - 52;
+                g.getMatrices().pushMatrix();
+                if (toastAnimate && toastStyle == AnimationStyle.ZOOM) {
+                    float sc = 0.85f + 0.15f * ta;
+                    g.getMatrices().translate(tx + tw / 2f, ty + font.lineHeight / 2f);
+                    g.getMatrices().scale(sc, sc);
+                    g.getMatrices().translate(-(tx + tw / 2f), -(ty + font.lineHeight / 2f));
+                } else if (toastAnimate && toastStyle == AnimationStyle.SLIDE) {
+                    g.getMatrices().translate(0, (1f - ta) * 8f);
+                }
+                int toastA = Math.round(190f * ta);
+                RoundRectRenderer.panel(g, tx - 8, ty - 4, tw + 16, font.lineHeight + 8, 6f,
+                    ChatBubbleTheme.alphaBlend(c.popupBg(), toastA),
+                    ChatBubbleTheme.alphaBlend(c.divider(), Math.min(toastA, 160)));
+                g.drawText(font, saved, tx, ty,
+                    ChatBubbleTheme.alphaBlend(c.textPrimary(), Math.round(255f * ta)), false);
+                g.getMatrices().popMatrix();
+            }
         }
     }
 
@@ -202,7 +231,11 @@ public final class ImageViewerOverlay {
             if (click.x() >= ox && click.x() <= ox + ow && click.y() >= oy && click.y() <= oy + 18) {
                 if (emote) {
                     EmoteStore.saveFromUrl(url, ok -> {
-                        if (ok) saveToastUntil = Util.getMillis() + 2500L;
+                        if (ok) {
+                            long now = Util.getMillis();
+                            saveToastStartMs = now;
+                            saveToastUntil = now + 2500L;
+                        }
                     });
                 } else if (url.startsWith("http://") || url.startsWith("https://")) {
                     com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create(url));
