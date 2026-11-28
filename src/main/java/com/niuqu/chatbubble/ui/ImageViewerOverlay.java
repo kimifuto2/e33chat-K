@@ -180,9 +180,10 @@ public final class ImageViewerOverlay {
             int tw = font.width(saved);
             int tx = screenW / 2 - tw / 2;
             int ty = screenH - 52;
-            RoundRectRenderer.panel(g, tx - 8, ty - 4, tx + tw + 8, ty + font.lineHeight + 4, 6f,
-                ChatBubbleTheme.alphaBlend(c.popupBg(), a255),
-                ChatBubbleTheme.alphaBlend(c.divider(), a255));
+            int toastA = Math.min(a255, 190);
+            RoundRectRenderer.panel(g, tx - 8, ty - 4, tw + 16, font.lineHeight + 8, 6f,
+                ChatBubbleTheme.alphaBlend(c.popupBg(), toastA),
+                ChatBubbleTheme.alphaBlend(c.divider(), Math.min(toastA, 160)));
             g.drawText(font, saved, tx, ty,
                 ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
         }
