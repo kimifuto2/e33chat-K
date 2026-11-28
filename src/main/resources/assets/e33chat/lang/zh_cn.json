@@ -390,5 +390,6 @@
   "e33chat.emoji.recent": "常用",
   "e33chat.context.save": "保存",
   "e33chat.toast.saved": "表情包已保存",
-  "e33chat.emote.placeholder": "[表情]"
+  "e33chat.emote.placeholder": "[表情]",
+  "e33chat.toast.image_saved": "图片已保存"
 }
