@@ -449,6 +449,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     private boolean inputDragMoved;
     private int copyToastTicks;
     private int saveToastTicks;
+    private String saveToastKey = "e33chat.toast.saved";
 
     private long animStart;
     private boolean closing;
@@ -2819,6 +2820,32 @@ boolean selDrag = textSelection.isDragActive();
             && parsed.textWithoutImages().getString().isBlank();
     }
 
+    private boolean hasContextImage(ChatMessageStore.ChatMessage msg) {
+        return msg != null && !parseImages(msg).images().isEmpty();
+    }
+
+    /** 右键「保存」：图片进实例/E33Chat/images，表情进实例/E33Chat/emotes。 */
+    private void saveContextImage(ChatMessageStore.ChatMessage msg) {
+        if (msg == null) return;
+        BracketCodec.ParseResult parsed = parseImages(msg);
+        for (BracketCodec.ImageRef ref : parsed.images()) {
+            if (ref.emote()) {
+                saveToastKey = "e33chat.toast.saved";
+                EmoteStore.saveFromUrl(ref.url(), ok -> {
+                    if (ok) saveToastTicks = 30;
+                    else uploadToastTicks = 60;
+                });
+            } else {
+                saveToastKey = "e33chat.toast.image_saved";
+                com.niuqu.chatbubble.image.ImageFolderStore.saveFromUrl(ref.url(), ok -> {
+                    if (ok) saveToastTicks = 30;
+                    else uploadToastTicks = 60;
+                });
+            }
+            return;
+        }
+    }
+
     private boolean contextMenuIsEmote() {
         return isEmoteOnlyMessage(ChatMessageStore.getMessageAt(contextMsgIndex));
     }
@@ -2841,7 +2868,9 @@ boolean selDrag = textSelection.isDragActive();
      *  玩家消息维持「复制 + 引用」两项。 */
     private int contextMenuItemCount() {
         ChatMessageStore.ChatMessage msg = ChatMessageStore.getMessageAt(contextMsgIndex);
-        return msg != null && msg.isSystem() ? 1 : 2;
+        if (msg == null) return 0;
+        if (msg.isSystem()) return 1;
+        return hasContextImage(msg) ? 3 : 2;
     }
 
     /** 消息右键菜单的高度：按实际条目数算（1 项 = 一行 + 2px 边距，2 项 = 两行 + 2px），
@@ -2881,21 +2910,27 @@ boolean selDrag = textSelection.isDragActive();
         int menuX = Math.min(contextX, panelX + panelW - CTX_W - 2);
         int menuY = contextY - menuH;
         if (menuY < msgTop) menuY = contextY + 4;
-        if (mx >= menuX && mx <= menuX + CTX_W) {
-            ChatMessageStore.ChatMessage msg = ChatMessageStore.getMessageAt(contextMsgIndex);
-            boolean emote = isEmoteOnlyMessage(msg);
+        ChatMessageStore.ChatMessage msg = ChatMessageStore.getMessageAt(contextMsgIndex);
+        boolean imageMenu = hasContextImage(msg);
+        if (msg != null && mx >= menuX && mx <= menuX + CTX_W) {
             if (my >= menuY && my <= menuY + CTX_ITEM_H) {
-                if (msg != null) {
-                    if (emote) {
-                        replyTargetIndex = contextMsgIndex;
-                    } else {
-                        minecraft.keyboardHandler.setClipboard(msg.content().getString());
-                        copyToastTicks = 30;
-                    }
+                // 第一行：图片/表情 → 引用；普通文本/系统 → 复制
+                if (imageMenu) {
+                    if (!msg.isSystem()) replyTargetIndex = contextMsgIndex;
+                } else {
+                    minecraft.keyboardHandler.setClipboard(copyPayload(msg));
+                    copyToastTicks = 30;
                 }
             } else if (items > 1 && my >= menuY + CTX_ITEM_H + 1 && my <= menuY + CTX_ITEM_H * 2 + 1) {
-                if (emote) saveContextEmote(msg);
-                else replyTargetIndex = contextMsgIndex;
+                // 第二行：图片/表情 → 复制；普通文本 → 引用
+                if (imageMenu) {
+                    minecraft.keyboardHandler.setClipboard(copyPayload(msg));
+                    copyToastTicks = 30;
+                } else {
+                    replyTargetIndex = contextMsgIndex;
+                }
+            } else if (items > 2 && my >= menuY + CTX_ITEM_H * 2 + 2 && my <= menuY + CTX_ITEM_H * 3 + 2) {
+                saveContextImage(msg);
             }
         }
         contextMsgIndex = -1;
@@ -4981,46 +5016,43 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
     private void renderContextMenu(UiCanvas g, int mouseX, int mouseY) {
         if (contextMsgIndex < 0) return;
         int items = contextMenuItemCount();
+        if (items <= 0) return;
         int menuH = contextMenuHeight();
         int menuX = Math.min(contextX, panelX + panelW - CTX_W - 2);
         int menuY = contextY - menuH;
         if (menuY < msgTop) menuY = contextY + 4;
         float alpha = getAnimProgress();
         int a255 = (int) (255 * alpha);
-        boolean emoteMenu = contextMenuIsEmote();
+        ChatMessageStore.ChatMessage msg = ChatMessageStore.getMessageAt(contextMsgIndex);
+        boolean imageMenu = hasContextImage(msg);
 
-        // 圆角化（1.21.11 restyle）：与设置菜 ?表情/快捷聊天面板同一套调用方
-// （RoundRectRenderer.panel 外框 9f + 内缩 1px  ?5f 行高亮），矩 ?位置/尺寸/条目均不变
-// 配色取纹 ?CONTEXT_MENU_BG/CONTEXT_HOVER/SIDEBAR_SELECTED 烘焙所用的基础调色
-// （theme().colors()），不取含强调色混合 ?c()，避免菜单底 ?高亮被染色
         ChatBubbleTheme.Colors base = theme().colors();
         RoundRectRenderer.panel(g, menuX, menuY, CTX_W, menuH, CTX_RADIUS,
-            // 保留各色自身 ?alpha（contextBg 烘焙 ?0xEE = 93% 半透明），只按开合动画缩放，
-            // 否则菜单底色会从不透明变成半透明以外的观感差异
-        ChatBubbleTheme.alphaBlend(base.contextBg(), (int) (a255 * ((base.contextBg() >>> 24) & 0xFF) / 255f)),
+            ChatBubbleTheme.alphaBlend(base.contextBg(), (int) (a255 * ((base.contextBg() >>> 24) & 0xFF) / 255f)),
             ChatBubbleTheme.alphaBlend(base.divider(), (int) (a255 * ((base.divider() >>> 24) & 0xFF) / 255f)));
 
-        // 只有悬停的行才有圆角高亮（非悬停 ?alpha=0 即不画）：整个二级菜单是一个圆角面板，
-        // 而不是每行各画一个圆角药 ?— ?与设置二级菜单（ChatSettingsMenu）的观感一致
-boolean hoverCopy = mouseX >= menuX && mouseX <= menuX + CTX_W
-            && mouseY >= menuY && mouseY <= menuY + CTX_ITEM_H;
-        RoundRectRenderer.fill(g, menuX + 1, menuY + 1, menuX + CTX_W - 1, menuY + CTX_ITEM_H, CTX_ITEM_RADIUS,
-            ChatBubbleTheme.alphaBlend(base.contextHover(), hoverCopy ? a255 : 0));
-        drawTextureIconAlpha(g, iconTex(emoteMenu ? "quote" : "copy"), menuX + 5, menuY + 3, 12, alpha);
-        g.drawText(font, Component.translatable(emoteMenu ? "e33chat.context.quote" : "e33chat.context.copy").getString(),
-            menuX + 22, menuY + 4, c().textPrimary(), false);
-
-        // 系统消息只画「复制」这一项（items == 1）：引用对系统消息没有意义，
-        // 菜单高度已按实际条目数算，所以这里直接不画第二行、也不留空位。
-        if (items > 1) {
-            boolean hoverQuote = mouseX >= menuX && mouseX <= menuX + CTX_W
-                && mouseY >= menuY + CTX_ITEM_H + 1 && mouseY <= menuY + menuH;
-            RoundRectRenderer.fill(g, menuX + 1, menuY + CTX_ITEM_H + 1, menuX + CTX_W - 1, menuY + CTX_ITEM_H * 2 + 1,
-                CTX_ITEM_RADIUS,
-                ChatBubbleTheme.alphaBlend(base.contextHover(), hoverQuote ? a255 : 0));
-            drawTextureIconAlpha(g, iconTex(emoteMenu ? "copy" : "quote"), menuX + 5, menuY + CTX_ITEM_H + 3, 12, alpha);
-            g.drawText(font, Component.translatable(emoteMenu ? "e33chat.context.save" : "e33chat.context.quote").getString(),
-                menuX + 22, menuY + CTX_ITEM_H + 5, c().textPrimary(), false);
+        for (int row = 0; row < items; row++) {
+            int rowY = menuY + row * CTX_ITEM_H + (row == 0 ? 0 : 1);
+            boolean hover = mouseX >= menuX && mouseX <= menuX + CTX_W
+                && mouseY >= rowY && mouseY <= rowY + CTX_ITEM_H;
+            RoundRectRenderer.fill(g, menuX + 1, rowY + 1, menuX + CTX_W - 1, rowY + CTX_ITEM_H,
+                CTX_ITEM_RADIUS, ChatBubbleTheme.alphaBlend(base.contextHover(), hover ? a255 : 0));
+            String icon;
+            String labelKey;
+            if (imageMenu) {
+                if (row == 0) { icon = "quote"; labelKey = "e33chat.context.quote"; }
+                else if (row == 1) { icon = "copy"; labelKey = "e33chat.context.copy"; }
+                else { icon = "copy"; labelKey = "e33chat.context.save"; }
+            } else if (items == 1) {
+                icon = "copy"; labelKey = "e33chat.context.copy";
+            } else if (row == 0) {
+                icon = "copy"; labelKey = "e33chat.context.copy";
+            } else {
+                icon = "quote"; labelKey = "e33chat.context.quote";
+            }
+            drawTextureIconAlpha(g, iconTex(icon), menuX + 5, rowY + 3, 12, alpha);
+            g.drawText(font, Component.translatable(labelKey).getString(),
+                menuX + 22, rowY + 4, c().textPrimary(), false);
         }
     }
 
@@ -5200,7 +5232,7 @@ boolean hoverCopy = mouseX >= menuX && mouseX <= menuX + CTX_W
         } else if (saveToastTicks > 0) {
             alpha = Animation.fadeInOut(saveToastTicks, 5, 20, 5);
             color = (alpha << 24) | (c().toastText() & 0x00FFFFFF);
-            text = Component.translatable("e33chat.toast.saved").getString();
+            text = Component.translatable(saveToastKey).getString();
         } else {
             if (copyToastTicks <= 0) return;
             alpha = Animation.fadeInOut(copyToastTicks, 5, 20, 5);

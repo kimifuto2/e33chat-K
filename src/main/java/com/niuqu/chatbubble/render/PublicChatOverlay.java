@@ -714,18 +714,10 @@ public final class PublicChatOverlay {
         BracketCodec.ParseResult parsed = BracketCodec.parse(m.content());
         String s = stripSection(parsed.textWithoutImages().getString()).replace('\n', ' ').trim();
         if (parsed.images().isEmpty()) return s;
-        // 小窗里图片不能直接绘制：按图片数量输出占位标识，而不是不管几张图都只给一个 [图片]。
-        // 有说明文字时保留说明（如「111 [图片] [图片]」），避免小窗只剩占位符、看不到 caption。
-        boolean emote = parsed.images().stream().allMatch(BracketCodec.ImageRef::emote);
-        String mark = Component.translatable(emote
-            ? "e33chat.emote.placeholder" : "e33chat.image.placeholder").getString();
-        StringBuilder out = new StringBuilder(s);
-        int n = Math.min(parsed.images().size(), 9);
-        for (int i = 0; i < n; i++) {
-            if (out.length() > 0) out.append(' ');
-            out.append(mark);
-        }
-        return out.toString();
+        // 小窗已经能画首张缩略图：不再显示 [图片]/[表情] 占位符。
+        // 多图只画首图，正文尾部用 ... 表示后面还有图片。
+        if (s.isEmpty()) return parsed.images().size() > 1 ? "..." : "";
+        return parsed.images().size() > 1 ? s + " ..." : s;
     }
 
     private static String stripSection(String s) {
