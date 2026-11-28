@@ -358,6 +358,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     private int uploadToastTicks = 0;
     /** Upload-in-progress hint; set while a job is running, cleared on completion. */
     private int uploadBusyTicks = 0;
+    /** 表情包 tab 打开时低频重扫全局文件夹，玩家在资源管理器里加图后无需重开面板。 */
+    private int emoteFolderRefreshTicks;
 
     private final com.niuqu.chatbubble.image.UploadQueue uploadQueue =
         new com.niuqu.chatbubble.image.UploadQueue(new com.niuqu.chatbubble.image.UploadQueue.Callbacks() {
@@ -462,6 +464,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     /** 只有真正发生过 mouseDragged 才允许 tick 自动滚选；单击也会 setDragging(true)。 */
     private boolean inputDragMoved;
     private int copyToastTicks;
+    private int saveToastTicks;
 
     private long animStart;
     private boolean closing;
@@ -1587,8 +1590,13 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
 
     @Override
     public void tick() {
+        if (emojiPanel.visible && emojiPanel.tab == 2 && ++emoteFolderRefreshTicks >= 20) {
+            emoteFolderRefreshTicks = 0;
+            EmoteStore.refresh();
+        }
         tickInputDragScroll();
         if (copyToastTicks > 0) copyToastTicks--;
+        if (saveToastTicks > 0) saveToastTicks--;
         if (uploadToastTicks > 0) uploadToastTicks--;
         finishGroupModalClose();
         finishPopupClose(inputEditorCloseStart, () -> {
@@ -2267,11 +2275,9 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
                         java.io.File f = new java.io.File(emojiText.substring(11));
                         if (f.isFile()) EmoteStore.remove(f);
                     } else if (emojiText.equals("@EMOTE_ADD")) {
-                        NativeFileDialog.pickImage(f -> {
-                            if (f == null || !f.isFile()) return;
-                            if (EmoteStore.isFull()) return;
-                            EmoteStore.add(f);
-                        });
+                        // 全局表情文件夹：由玩家直接放 jpg/png/gif；面板重新打开/切 tab 时刷新。
+                        EmoteStore.refresh();
+                        EmoteStore.openDir();
                     } else if (inputEditorOpen) {
                         int pos = MathHelper.clamp(inputEditorCursor, 0, inputEditorText.length());
                         inputEditorText = inputEditorText.substring(0, pos) + emojiText
@@ -2834,6 +2840,33 @@ boolean selDrag = textSelection.isDragActive();
 
 
 
+    /** 当前右键的是不是纯表情包消息（E33Emote-only）。 */
+    private boolean isEmoteOnlyMessage(ChatMessageStore.ChatMessage msg) {
+        if (msg == null) return false;
+        BracketCodec.ParseResult parsed = parseImages(msg);
+        return !parsed.images().isEmpty()
+            && parsed.images().stream().allMatch(BracketCodec.ImageRef::emote)
+            && parsed.textWithoutImages().getString().isBlank();
+    }
+
+    private boolean contextMenuIsEmote() {
+        return isEmoteOnlyMessage(ChatMessageStore.getMessageAt(contextMsgIndex));
+    }
+
+    /** 右键「保存」：把表情原图（含 GIF）复制到全局表情文件夹。 */
+    private void saveContextEmote(ChatMessageStore.ChatMessage msg) {
+        if (msg == null) return;
+        BracketCodec.ParseResult parsed = parseImages(msg);
+        for (BracketCodec.ImageRef ref : parsed.images()) {
+            if (!ref.emote()) continue;
+            EmoteStore.saveFromUrl(ref.url(), ok -> {
+                if (ok) saveToastTicks = 30;
+                else uploadToastTicks = 60;
+            });
+            return;
+        }
+    }
+
     /** 消息右键菜单的条目数：系统消息只给「复制」（引用对系统消息没有意义），
      *  玩家消息维持「复制 + 引用」两项。 */
     private int contextMenuItemCount() {
@@ -2877,11 +2910,20 @@ boolean selDrag = textSelection.isDragActive();
         int menuY = contextY - menuH;
         if (menuY < msgTop) menuY = contextY + 4;
         if (mx >= menuX && mx <= menuX + CTX_W) {
+            ChatMessageStore.ChatMessage msg = ChatMessageStore.getMessageAt(contextMsgIndex);
+            boolean emote = isEmoteOnlyMessage(msg);
             if (my >= menuY && my <= menuY + CTX_ITEM_H) {
-                ChatMessageStore.ChatMessage msg = ChatMessageStore.getMessageAt(contextMsgIndex);
-                if (msg != null) { client.keyboard.setClipboard(copyPayload(msg)); copyToastTicks = 30; }
+                if (msg != null) {
+                    if (emote) {
+                        replyTargetIndex = contextMsgIndex;
+                    } else {
+                        client.keyboard.setClipboard(copyPayload(msg));
+                        copyToastTicks = 30;
+                    }
+                }
             } else if (items > 1 && my >= menuY + CTX_ITEM_H + 1 && my <= menuY + CTX_ITEM_H * 2 + 1) {
-                replyTargetIndex = contextMsgIndex;
+                if (emote) saveContextEmote(msg);
+                else replyTargetIndex = contextMsgIndex;
             }
         }
         contextMsgIndex = -1;
@@ -4667,6 +4709,8 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
             g.drawText(textRenderer, txt, emoteX, emoteY,
                 ChatBubbleTheme.alphaBlend(limited ? 0xFFFF5555 : c().textSecondary(), (int) (255 * alpha)), false);
         }
+        // 表情包和图片共用一套命中：右键菜单、双击全屏都靠它。
+        imageHits.add(new ImageHit(ref.url(), emoteX, emoteY, w, h, index));
     }
 
     private void renderLineWithClicks(DrawContext g, OrderedText line, int x, int y, int color) {
@@ -4961,6 +5005,7 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
         if (menuY < msgTop) menuY = contextY + 4;
         float alpha = getAnimProgress();
         int a255 = (int) (255 * alpha);
+        boolean emoteMenu = contextMenuIsEmote();
 
         // 圆角化（1.21.11 restyle）：与设置菜 ?表情/快捷聊天面板同一套调用方
 // （RoundRectRenderer.panel 外框 9f + 内缩 1px  ?5f 行高亮），矩 ?位置/尺寸/条目均不变
@@ -4979,8 +5024,9 @@ boolean hoverCopy = mouseX >= menuX && mouseX <= menuX + CTX_W
             && mouseY >= menuY && mouseY <= menuY + CTX_ITEM_H;
         RoundRectRenderer.fill(g, menuX + 1, menuY + 1, menuX + CTX_W - 1, menuY + CTX_ITEM_H, CTX_ITEM_RADIUS,
             ChatBubbleTheme.alphaBlend(base.contextHover(), hoverCopy ? a255 : 0));
-        drawTextureIconAlpha(g, iconTex("copy"), menuX + 5, menuY + 3, 12, alpha);
-        g.drawText(textRenderer, Text.translatable("e33chat.context.copy").getString(), menuX + 22, menuY + 4, c().textPrimary(), false);
+        drawTextureIconAlpha(g, iconTex(emoteMenu ? "quote" : "copy"), menuX + 5, menuY + 3, 12, alpha);
+        g.drawText(textRenderer, Text.translatable(emoteMenu ? "e33chat.context.quote" : "e33chat.context.copy").getString(),
+            menuX + 22, menuY + 4, c().textPrimary(), false);
 
         // 系统消息只画「复制」这一项（items == 1）：引用对系统消息没有意义，
         // 菜单高度已按实际条目数算，所以这里直接不画第二行、也不留空位。
@@ -4990,8 +5036,9 @@ boolean hoverCopy = mouseX >= menuX && mouseX <= menuX + CTX_W
             RoundRectRenderer.fill(g, menuX + 1, menuY + CTX_ITEM_H + 1, menuX + CTX_W - 1, menuY + CTX_ITEM_H * 2 + 1,
                 CTX_ITEM_RADIUS,
                 ChatBubbleTheme.alphaBlend(base.contextHover(), hoverQuote ? a255 : 0));
-            drawTextureIconAlpha(g, iconTex("quote"), menuX + 5, menuY + CTX_ITEM_H + 3, 12, alpha);
-            g.drawText(textRenderer, Text.translatable("e33chat.context.quote").getString(), menuX + 22, menuY + CTX_ITEM_H + 5, c().textPrimary(), false);
+            drawTextureIconAlpha(g, iconTex(emoteMenu ? "copy" : "quote"), menuX + 5, menuY + CTX_ITEM_H + 3, 12, alpha);
+            g.drawText(textRenderer, Text.translatable(emoteMenu ? "e33chat.context.save" : "e33chat.context.quote").getString(),
+                menuX + 22, menuY + CTX_ITEM_H + 5, c().textPrimary(), false);
         }
     }
 
@@ -5168,6 +5215,10 @@ boolean hoverCopy = mouseX >= menuX && mouseX <= menuX + CTX_W
             alpha = 200;
             color = (alpha << 24) | (c().toastText() & 0x00FFFFFF);
             text = Text.translatable("e33chat.upload.start").getString();
+        } else if (saveToastTicks > 0) {
+            alpha = Animation.fadeInOut(saveToastTicks, 5, 20, 5);
+            color = (alpha << 24) | (c().toastText() & 0x00FFFFFF);
+            text = Text.translatable("e33chat.toast.saved").getString();
         } else {
             if (copyToastTicks <= 0) return;
             alpha = Animation.fadeInOut(copyToastTicks, 5, 20, 5);

@@ -1,16 +1,23 @@
 package com.niuqu.chatbubble.ui;
 
+import com.niuqu.chatbubble.image.ImageLoader;
 import com.niuqu.chatbubble.image.RasterImageDecoder;
+import com.niuqu.chatbubble.image.MediaClient;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.util.Identifier;
 import org.slf4j.Logger;
 
+import java.awt.Desktop;
 import java.io.File;
 import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -22,7 +29,8 @@ import java.util.Map;
  */
 public final class EmoteStore {
     private static final Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
-    public static final int EMOTE_MAX = 10;
+    /** 不再限制数量：文件夹里的全部表情都显示（滚动区承载）。 */
+    public static final int EMOTE_MAX = Integer.MAX_VALUE;
     private static final List<File> emotes = new ArrayList<>();
     private static final Map<File, Identifier> textures = new HashMap<>();
     private static int textureSeq;
@@ -56,7 +64,6 @@ public final class EmoteStore {
                 if (isImage(f)) emotes.add(f);
             }
             emotes.sort((a, b) -> a.getName().compareToIgnoreCase(b.getName()));
-            while (emotes.size() > EMOTE_MAX) emotes.remove(emotes.size() - 1);
         }
         textures.keySet().removeIf(f -> !emotes.contains(f));
     }
@@ -69,7 +76,6 @@ public final class EmoteStore {
     /** Copies the file into the emote dir. False when full or invalid. */
     public static boolean add(File f) {
         if (!isImage(f)) return false;
-        if (emotes.size() >= EMOTE_MAX) return false;
         try {
             File d = dir();
             if (!d.isDirectory() && !d.mkdirs()) return false;
@@ -93,7 +99,6 @@ public final class EmoteStore {
     /** Saves clipboard/pasted image bytes into the emote dir. False when full or IO fails. */
     public static boolean addBytes(byte[] png, String name) {
         if (png == null || png.length == 0) return false;
-        if (emotes.size() >= EMOTE_MAX) return false;
         try {
             File d = dir();
             if (!d.isDirectory() && !d.mkdirs()) return false;
@@ -109,7 +114,72 @@ public final class EmoteStore {
     }
 
     public static boolean isFull() {
-        return emotes.size() >= EMOTE_MAX;
+        return false;
+    }
+
+    /** 打开全局表情文件夹，由玩家直接把 jpg/png/gif 放进去。 */
+    public static boolean openDir() {
+        try {
+            File d = dir();
+            if (!d.isDirectory() && !d.mkdirs()) return false;
+            if (!Desktop.isDesktopSupported()) return false;
+            Desktop desktop = Desktop.getDesktop();
+            if (!desktop.isSupported(Desktop.Action.OPEN)) return false;
+            desktop.open(d);
+            return true;
+        } catch (Throwable t) {
+            LOGGER.warn("[e33chat] open emote folder failed", t);
+            return false;
+        }
+    }
+
+    /**
+     * 右键「保存」：把远端表情（包括服务端媒体与 GIF）原样下载到全局表情文件夹。
+     * 下载在工作线程完成，回调在主线程执行。
+     */
+    public static void saveFromUrl(String url, java.util.function.Consumer<Boolean> done) {
+        ImageLoader.executor().execute(() -> {
+            boolean ok = false;
+            try {
+                byte[] body = fetchBytes(url);
+                if (body != null && body.length > 0 && body.length <= 16 * 1024 * 1024) {
+                    File d = dir();
+                    if (d.isDirectory() || d.mkdirs()) {
+                        String ext = detectExtension(body);
+                        File dest = new File(d, "saved_" + System.currentTimeMillis() + ext);
+                        Files.write(dest.toPath(), body);
+                        ok = true;
+                        LOGGER.info("[e33chat] emote saved -> {} ({} bytes)", dest.getName(), body.length);
+                    }
+                }
+            } catch (Throwable t) {
+                LOGGER.warn("[e33chat] save emote failed: {}", t.toString());
+            }
+            boolean result = ok;
+            MinecraftClient.getInstance().execute(() -> {
+                // refresh 会改 emotes/textures 两个集合，必须回主线程执行。
+                if (result) refresh();
+                done.accept(result);
+            });
+        });
+    }
+
+    private static byte[] fetchBytes(String url) throws Exception {
+        if (url == null) return null;
+        if (url.startsWith("e33chat://media/")) {
+            return MediaClient.fetch(url.substring("e33chat://media/".length()));
+        }
+        HttpResponse<byte[]> resp = ImageLoader.client().send(
+            HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30)).build(),
+            HttpResponse.BodyHandlers.ofByteArray());
+        return resp.statusCode() >= 200 && resp.statusCode() < 300 ? resp.body() : null;
+    }
+
+    private static String detectExtension(byte[] b) {
+        if (b.length >= 6 && b[0] == 'G' && b[1] == 'I' && b[2] == 'F') return ".gif";
+        if (b.length >= 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') return ".png";
+        if (b.length >= 3 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8) return ".jpg";
+        return ".png";
     }
 
     /** Lazily loads the file into a registered texture; null when it fails.
