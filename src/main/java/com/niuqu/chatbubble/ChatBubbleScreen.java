@@ -6162,6 +6162,9 @@ if (cmpLogged < 3 && quoteSenderMatches(m, owner.replySender())) {
     private void sendPendingImages() {
         if (!imageComposer.hasImages()) return;
         if (uploadBusyTicks > 0) return;
+        // 退场动画中的图已被用户取消，不能混进这次发送。
+        imageComposer.flushPendingRemovals();
+        if (!imageComposer.hasImages()) return;
         java.util.List<java.io.File> files = imageComposer.files();
         java.util.List<String> pastedUrls = imageComposer.urls();
         String caption = input.getValue().trim();
