@@ -448,6 +448,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     /** 只有真正发生过 mouseDragged 才允许 tick 自动滚选；单击也会 setDragging(true)。 */
     private boolean inputDragMoved;
     private int copyToastTicks;
+    /** 右键复制表情后粘贴到输入框：显示 [表情]，发送时还原为 E33Emote 代码。 */
+    private String pastedEmoteCode;
     private int saveToastTicks;
     private String saveToastKey = "e33chat.toast.saved";
 
@@ -526,6 +528,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         // 动作前缀着色：EditBox 一行只画一种颜色，addFormatter 允许我们换成带样式的
         // FormattedCharSequence（样式颜色优先于传入色）→ 只给开头 `【…】` 上强调色，其余不变。
         input.addFormatter(this::formatActionPrefix);
+        input.addFormatter(this::formatEmotePlaceholder);
         input.setCanLoseFocus(false);
         addRenderableWidget(input);
         // 构造参数只是初值；再走一遍唯一出口，保证 widget 内部的 textX/textY 与
@@ -703,6 +706,52 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
             i = j;
         }
         return changed ? out.getVisualOrderText() : null;
+    }
+
+    /** 表情复制粘贴后的 [表情] 占位：用主题色绘制，发送时由 pastedEmoteCode 还原代码。 */
+    private FormattedCharSequence formatEmotePlaceholder(String visible, int offset) {
+        if (visible == null || visible.isEmpty() || !visible.contains("[表情]")) return null;
+        MutableComponent out = Component.literal("");
+        int i = 0;
+        boolean changed = false;
+        while (i < visible.length()) {
+            int at = visible.indexOf("[表情]", i);
+            if (at < 0) {
+                out.append(Component.literal(visible.substring(i)));
+                break;
+            }
+            if (at > i) out.append(Component.literal(visible.substring(i, at)));
+            MutableComponent mark = Component.literal("[表情]");
+            mark.setStyle(Style.EMPTY.withColor(TextColor.fromRgb(actionPrefixColor())));
+            out.append(mark);
+            changed = true;
+            i = at + 4;
+        }
+        return changed ? out.getVisualOrderText() : null;
+    }
+
+    /** Ctrl+V：剪贴板里是 E33Emote 代码时插入 [表情]，不把整段代码显示在输入框。 */
+    private boolean pasteEmotePlaceholderFromClipboard() {
+        String clip;
+        try {
+            clip = minecraft.keyboardHandler.getClipboard();
+        } catch (Throwable t) {
+            return false;
+        }
+        if (clip == null || !clip.contains("[[E33Emote")) return false;
+        BracketCodec.ParseResult parsed = BracketCodec.parse(Component.literal(clip));
+        if (parsed.images().isEmpty()
+            || !parsed.images().stream().allMatch(BracketCodec.ImageRef::emote)) return false;
+        StringBuilder code = new StringBuilder();
+        for (BracketCodec.ImageRef ref : parsed.images()) {
+            if (code.length() > 0) code.append(' ');
+            code.append("[[E33Emote,url=").append(ref.url()).append("]]");
+        }
+        pastedEmoteCode = code.toString();
+        input.insertText("[表情]");
+        input.moveCursorToEnd(false);
+        setFocused(input);
+        return true;
     }
 
     /** Fluent Emoji 私有区字形；位图字体是彩色的，不能被浅色主题的文字色 tint 压暗。 */
@@ -1490,6 +1539,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     }
 
     private void onInputEdited(String text) {
+        if (pastedEmoteCode != null && (text == null || !text.contains("[表情]"))) pastedEmoteCode = null;
         // 动作前缀是输入框文本的一部分：玩家退格/选中删除把开头 `【…】` 删掉，就等于
         // 取消这次动作（否则发送时还会按状态把它当动作，但文本里已经没有前缀了）。
         // 这里不碰文本（前缀已经不在），所以不会回调死循环。
@@ -1806,6 +1856,7 @@ private float getBarAlpha() {
         // Ctrl+V with an image in the clipboard uploads it and inserts the code;
         // on the custom-emote tab it adds the image to the emote pack instead.
         if (input.isPaste()) {
+            if (pasteEmotePlaceholderFromClipboard()) return true;
             if (pasteImageCodesFromClipboard()) return true;
             if (emojiPanel.visible && emojiPanel.tab == 2) {
                 addClipboardEmote();
@@ -5032,9 +5083,10 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
         boolean imageMenu = hasContextImage(msg);
 
         ChatBubbleTheme.Colors base = theme().colors();
+        int menuA = Math.round(200f * alpha);
         RoundRectRenderer.panel(g, menuX, menuY, CTX_W, menuH, CTX_RADIUS,
-            ChatBubbleTheme.alphaBlend(base.contextBg(), (int) (a255 * ((base.contextBg() >>> 24) & 0xFF) / 255f)),
-            ChatBubbleTheme.alphaBlend(base.divider(), (int) (a255 * ((base.divider() >>> 24) & 0xFF) / 255f)));
+            ChatBubbleTheme.alphaBlend(base.contextBg(), menuA),
+            ChatBubbleTheme.alphaBlend(base.divider(), Math.min(menuA, 170)));
 
         for (int row = 0; row < items; row++) {
             int rowY = menuY + row * CTX_ITEM_H + (row == 0 ? 0 : 1);
@@ -6333,6 +6385,10 @@ if (cmpLogged < 3 && quoteSenderMatches(m, owner.replySender())) {
         }
         String raw = input.getValue().trim();
         if (raw.isEmpty()) return;
+        if (pastedEmoteCode != null && raw.contains("[表情]")) {
+            raw = raw.replace("[表情]", pastedEmoteCode);
+            pastedEmoteCode = null;
+        }
         // 已选动作（拍了拍等）：前缀在**输入框文本里**（`【拍了拍】正文`），发送时按文本形态
         // 剥离前缀 —— 前缀被玩家退格删掉/挪到中间时它就不再是动作，退回普通聊天（这里顺手
         // 清掉动作状态，免得下一次回车又当成动作发出去）。正文为空（只删剩前缀）直接不发。
