@@ -30,9 +30,12 @@ import org.w3c.dom.NodeList;
  */
 public final class GifDecoder {
     private static final Logger LOGGER = LogUtils.getLogger();
-    /** Keep a decoded GIF bounded; the uploader accepts at most this many frames. */
+    /** Output frame cap; longer GIFs are sampled uniformly instead of rejected. */
     public static final int MAX_FRAMES = 64;
-    public static final int MAX_DIMENSION = 512;
+    /** Hard input bound: protects against a malicious stream with a huge frame count. */
+    public static final int MAX_INPUT_FRAMES = 2000;
+    public static final int MAX_DIMENSION = 4096;
+    public static final int MAX_DURATION_MS = 60_000;
 
     public record Frame(BufferedImage image, int delayMs) {}
     public record DecodedGif(List<Frame> frames, int width, int height) {}
@@ -56,7 +59,8 @@ public final class GifDecoder {
             try {
                 reader.setInput(in, false, true);
                 int frameCount = reader.getNumImages(true);
-                if (frameCount <= 0 || frameCount > MAX_FRAMES) return null;
+                if (frameCount <= 0 || frameCount > MAX_INPUT_FRAMES) return null;
+                int sampleEvery = Math.max(1, (frameCount + MAX_FRAMES - 1) / MAX_FRAMES);
 
                 int screenW = reader.getWidth(0);
                 int screenH = reader.getHeight(0);
@@ -84,8 +88,9 @@ public final class GifDecoder {
                 int previousDisposal = 1;
                 int previousX = 0, previousY = 0, previousW = 0, previousH = 0;
 
-                List<Frame> frames = new ArrayList<>(frameCount);
+                List<Frame> frames = new ArrayList<>(Math.min(frameCount, MAX_FRAMES));
                 int totalMs = 0;
+                int pendingDelay = 0;
                 for (int i = 0; i < frameCount; i++) {
                     IIOMetadata metadata = reader.getImageMetadata(i);
                     IIOMetadataNode root = metadata == null ? null
@@ -131,8 +136,13 @@ public final class GifDecoder {
 
                     int delayMs = Math.max(20, delayCs * 10);
                     totalMs += delayMs;
-                    if (totalMs > 15_000) return null;
-                    frames.add(new Frame(scale(canvas, outSize[0], outSize[1]), delayMs));
+                    if (totalMs > MAX_DURATION_MS) return null;
+                    pendingDelay += delayMs;
+                    boolean emit = (i % sampleEvery == 0) || (i == frameCount - 1);
+                    if (emit) {
+                        frames.add(new Frame(scale(canvas, outSize[0], outSize[1]), pendingDelay));
+                        pendingDelay = 0;
+                    }
 
                     previousDisposal = disposal;
                     previousX = fx;

@@ -485,7 +485,7 @@ public final class PublicChatOverlay {
         net.minecraft.resources.Identifier tex = entry.textureAt(Util.getMillis());
         if (tex == null) return;
         int size = 16;
-        int ix = x + v.indent;
+        int ix = x + 2;
         int iy = y + Math.max(1, v.lines.size()) * lineH;
         g.drawTexture(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, tex,
             ix, iy, 0f, 0f, size, size, entry.width(), entry.height(), entry.width(), entry.height(),
