@@ -210,9 +210,10 @@ public final class ImageMessageComposer {
         int x = panelX + 2;
         int w = panelW - 4;
         int h = stripH();
+        int panelA = Math.round(200f * alpha);
         RoundRectRenderer.panel(g, x, y, w, h, 9f,
-            ChatBubbleTheme.alphaBlend(c.popupBg(), a255),
-            ChatBubbleTheme.alphaBlend(c.divider(), a255));
+            ChatBubbleTheme.alphaBlend(c.popupBg(), panelA),
+            ChatBubbleTheme.alphaBlend(c.divider(), Math.min(panelA, 170)));
 
         int ts = thumbSize(panelW);
         int total = drawCount + (live && !isFull() ? 1 : 0);

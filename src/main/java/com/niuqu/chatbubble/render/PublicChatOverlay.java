@@ -115,6 +115,7 @@ public final class PublicChatOverlay {
         final List<String> lines = new ArrayList<>();
         /** 首张图片 URL（GIF 也在其中）；null = 无图。 */
         String imageUrl;
+        int imageCount;
 
         View(String key) {
             this.key = key;
@@ -276,7 +277,10 @@ public final class PublicChatOverlay {
             // 只算文本宽度会让气泡比文字窄一个内边距，末字顶出气泡外。
             for (String line : v.lines) w = Math.max(w, tr.getWidth(line) + v.indent + PAD * 2);
             // 缩略图从正文左侧开始画，气泡宽度必须把 16px 图片本身算进去。
-            if (v.imageUrl != null) w = Math.max(w, 18 + PAD * 2);
+            if (v.imageUrl != null) {
+                int imgW = 18 + (v.imageCount > 1 ? 6 + tr.getWidth("...") : 0);
+                w = Math.max(w, imgW + PAD * 2);
+            }
             // 合并标记 xN 画在最后一行文字之后、不在 lines 里：它也要算进气泡宽度，
             // 否则短消息时 xN 会被画到气泡外面（长消息因为行宽已接近上限才看不出来）。
             if (v.dup > 1 && v.dupLabelLine == v.lines.size() - 1) {
@@ -429,7 +433,7 @@ public final class PublicChatOverlay {
             for (int i = 0; i < v.lines.size(); i++) {
                 g.drawText(tr, styled(v.lines.get(i)), x + v.indent, y + i * lineH, bodyColor, false);
             }
-            drawViewImage(g, v, x, y, lineH, a);
+            drawViewImage(g, tr, c, v, x, y, lineH, a);
             drawDupLabel(g, tr, c, v, x, y, lineH, a, false);
         }
         return y + v.rows() * lineH;
@@ -481,14 +485,15 @@ public final class PublicChatOverlay {
             for (int i = 0; i < v.lines.size(); i++) {
                 g.drawText(tr, styled(v.lines.get(i)), x + v.indent, y + i * lineH, bodyColor, false);
             }
-            drawViewImage(g, v, x, y, lineH, a);
+            drawViewImage(g, tr, c, v, x, y, lineH, a);
             drawDupLabel(g, tr, c, v, x, y, lineH, a, false);
         }
         return y + v.rows() * lineH;
     }
 
     /** 公屏小窗里的缩略图：GIF 按当前帧播放；图片加载完成前保持空白。 */
-    private static void drawViewImage(DrawContext g, View v, int x, int y, int lineH, int alpha) {
+    private static void drawViewImage(DrawContext g, TextRenderer tr, ChatBubbleTheme.Colors c, View v,
+                                      int x, int y, int lineH, int alpha) {
         if (v.imageUrl == null || alpha <= 2) return;
         ImageEntry entry = ImageLoader.getOrLoad(v.imageUrl);
         if (entry == null || entry.state() != ImageEntry.State.LOADED) return;
@@ -500,6 +505,10 @@ public final class PublicChatOverlay {
         g.drawTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, tex,
             ix, iy, 0f, 0f, size, size, entry.width(), entry.height(), entry.width(), entry.height(),
             ChatBubbleTheme.alphaBlend(0xFFFFFFFF, alpha));
+        if (v.imageCount > 1) {
+            g.drawText(tr, "...", ix + size + 3, iy + (size - tr.fontHeight) / 2,
+                ChatBubbleTheme.alphaBlend(c.textSecondary(), alpha), false);
+        }
     }
 
     /** 反刷屏合并标记 " xN"：用强调色（duplicateLabel）单独绘制，和正文明显区分。 */
@@ -611,13 +620,16 @@ public final class PublicChatOverlay {
         int dup = Math.max(1, m.duplicateCount());
         BracketCodec.ParseResult parsed = BracketCodec.parse(m.content());
         String imageUrl = parsed.images().isEmpty() ? null : parsed.images().get(0).url();
+        int imageCount = parsed.images().size();
         if (v.layoutW == textW && rawName.equals(v.rawName) && body.equals(v.body)
-            && dup == v.dup && java.util.Objects.equals(imageUrl, v.imageUrl)) return;
+            && dup == v.dup && java.util.Objects.equals(imageUrl, v.imageUrl)
+            && imageCount == v.imageCount) return;
         v.layoutW = textW;
         v.rawName = rawName;
         v.body = body;
         v.dup = dup;
         v.imageUrl = imageUrl;
+        v.imageCount = imageCount;
         if (imageUrl != null) {
             String imagePh = Text.translatable("e33chat.image.placeholder").getString();
             String emotePh = Text.translatable("e33chat.emote.placeholder").getString();
@@ -727,8 +739,8 @@ public final class PublicChatOverlay {
         if (parsed.images().isEmpty()) return s;
         // 小窗已经能画首张缩略图：不再显示 [图片]/[表情] 占位符。
         // 多图只画首图，正文尾部用 ... 表示后面还有图片。
-        if (s.isEmpty()) return parsed.images().size() > 1 ? "..." : "";
-        return parsed.images().size() > 1 ? s + " ..." : s;
+        // ... 画在首张缩略图右侧，不放进正文。
+        return s;
     }
 
     private static String stripSection(String s) {
