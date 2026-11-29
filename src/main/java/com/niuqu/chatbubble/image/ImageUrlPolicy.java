@@ -27,6 +27,9 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -53,6 +56,8 @@ public final class ImageUrlPolicy {
     private static final int MAX_LINE_BYTES = 8 * 1024;
     /** Chunked bodies may legitimately use many chunks, but not one byte per chunk. */
     private static final int MAX_CHUNKS = 64 * 1024;
+    /** Total bytes spent on chunk sizes/extensions, independent of the decoded body size. */
+    private static final int MAX_CHUNK_METADATA_BYTES = 1024 * 1024;
     private static final SSLSocketFactory SSL_FACTORY;
     private static final ScheduledExecutorService DEADLINE_CLOSER =
         Executors.newSingleThreadScheduledExecutor(r -> {
@@ -60,12 +65,18 @@ public final class ImageUrlPolicy {
             t.setDaemon(true);
             return t;
         });
-    /** DNS is a blocking native call; run it off the image worker pool with a timeout. */
-    private static final ExecutorService DNS_EXEC = Executors.newFixedThreadPool(4, r -> {
-        Thread t = new Thread(r, "e33chat-image-dns");
-        t.setDaemon(true);
-        return t;
-    });
+    /**
+     * DNS is a blocking native call; run it off the image worker pool with a timeout.
+     * The queue is deliberately synchronous: if all resolver threads are stuck in a
+     * native getaddrinfo call, new lookups fail fast instead of accumulating an
+     * unbounded queue. cancel(true) is only best-effort for native resolution.
+     */
+    private static final ExecutorService DNS_EXEC = new ThreadPoolExecutor(
+        2, 2, 0L, TimeUnit.MILLISECONDS, new SynchronousQueue<>(), r -> {
+            Thread t = new Thread(r, "e33chat-image-dns");
+            t.setDaemon(true);
+            return t;
+        }, new ThreadPoolExecutor.AbortPolicy());
 
     static {
         try {
@@ -133,7 +144,12 @@ public final class ImageUrlPolicy {
         if (!isHttpUri(uri) || !isSafeHostLiteral(uri.getHost())) {
             throw new IOException("blocked image URL host");
         }
-        Future<InetAddress[]> lookup = DNS_EXEC.submit(() -> InetAddress.getAllByName(uri.getHost()));
+        Future<InetAddress[]> lookup;
+        try {
+            lookup = DNS_EXEC.submit(() -> InetAddress.getAllByName(uri.getHost()));
+        } catch (RejectedExecutionException e) {
+            throw new IOException("image DNS resolver busy", e);
+        }
         try {
             InetAddress[] addresses = lookup.get(remainingMillis(deadlineNanos, 120_000), TimeUnit.MILLISECONDS);
             if (addresses.length == 0) throw new IOException("image URL resolved to no address");
@@ -424,9 +440,14 @@ public final class ImageUrlPolicy {
         ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(maxBytes, 8192));
         byte[] transfer = new byte[8192];
         int chunks = 0;
+        long metadataBytes = 0;
         while (true) {
             String line = readLine(in);
             if (line == null) throw new EOFException("truncated image chunks");
+            metadataBytes += line.length() + 2L;
+            if (metadataBytes > MAX_CHUNK_METADATA_BYTES) {
+                throw new IOException("too much image chunk metadata");
+            }
             int semicolon = line.indexOf(';');
             String sizeText = (semicolon >= 0 ? line.substring(0, semicolon) : line).trim();
             int size;
@@ -448,6 +469,10 @@ public final class ImageUrlPolicy {
             }
             String end = readLine(in);
             if (end == null || !end.isEmpty()) throw new IOException("bad image chunk terminator");
+            metadataBytes += end.length() + 2L;
+            if (metadataBytes > MAX_CHUNK_METADATA_BYTES) {
+                throw new IOException("too much image chunk metadata");
+            }
         }
     }
 
