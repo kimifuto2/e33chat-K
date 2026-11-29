@@ -7,9 +7,6 @@ import org.slf4j.Logger;
 
 import java.awt.Desktop;
 import java.io.File;
-import java.net.URI;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.time.Duration;
 
@@ -61,11 +58,7 @@ public final class ImageFolderStore {
                 if (url != null && url.startsWith("e33chat://media/")) {
                     body = MediaClient.fetch(url.substring("e33chat://media/".length()));
                 } else {
-                    HttpResponse<byte[]> resp = ImageLoader.client().send(
-                        HttpRequest.newBuilder(URI.create(url))
-                            .timeout(Duration.ofSeconds(30)).build(),
-                        HttpResponse.BodyHandlers.ofByteArray());
-                    body = resp.statusCode() >= 200 && resp.statusCode() < 300 ? resp.body() : null;
+                    body = ImageUrlPolicy.fetch(url, 16 * 1024 * 1024, Duration.ofSeconds(30));
                 }
                 ok = write(body);
             } catch (Throwable t) {

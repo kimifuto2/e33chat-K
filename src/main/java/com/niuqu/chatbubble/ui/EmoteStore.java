@@ -1,6 +1,7 @@
 package com.niuqu.chatbubble.ui;
 
 import com.niuqu.chatbubble.image.ImageLoader;
+import com.niuqu.chatbubble.image.ImageUrlPolicy;
 import com.niuqu.chatbubble.image.RasterImageDecoder;
 import com.niuqu.chatbubble.image.MediaClient;
 import net.fabricmc.loader.api.FabricLoader;
@@ -12,9 +13,6 @@ import org.slf4j.Logger;
 import java.awt.Desktop;
 import java.io.File;
 import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
@@ -203,10 +201,7 @@ public final class EmoteStore {
         if (url.startsWith("e33chat://media/")) {
             return MediaClient.fetch(url.substring("e33chat://media/".length()));
         }
-        HttpResponse<byte[]> resp = ImageLoader.client().send(
-            HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30)).build(),
-            HttpResponse.BodyHandlers.ofByteArray());
-        return resp.statusCode() >= 200 && resp.statusCode() < 300 ? resp.body() : null;
+        return ImageUrlPolicy.fetch(url, 16 * 1024 * 1024, Duration.ofSeconds(30));
     }
 
     private static String detectExtension(byte[] b) {

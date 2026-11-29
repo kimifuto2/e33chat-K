@@ -340,9 +340,6 @@ public final class ImageLoader {
                     LOGGER.info("[e33chat] image upload FAILED {}: {}", url, t.toString());
                 }
             });
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            entry.markFailed("interrupted");
         } catch (Throwable t) {
             long t1 = System.currentTimeMillis();
             LOGGER.info("[e33chat] image fetch {} -> exception ({}ms): {}", url, t1 - t0, t.toString());
