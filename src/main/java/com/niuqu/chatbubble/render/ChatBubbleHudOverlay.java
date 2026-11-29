@@ -2,6 +2,7 @@ package com.niuqu.chatbubble.render;
 import com.niuqu.chatbubble.ChatBubbleClientSetup;
 import com.niuqu.chatbubble.store.ChatMessageStore;
 import com.niuqu.chatbubble.ChatBubbleScreen;
+import com.niuqu.chatbubble.compat.SpatialGuiCompat;
 import com.niuqu.chatbubble.ChatBubbleMod;
 import com.niuqu.chatbubble.texture.UiTextureManager;
 import com.niuqu.chatbubble.texture.ColoredTextureRenderer;
@@ -65,13 +66,16 @@ public class ChatBubbleHudOverlay {
             MentionNotificationBanner.INSTANCE.render(g,
                 mc.getWindow().getScaledWidth(),
                 mc.getWindow().getScaledHeight());
-        } else if (chatPanelOpen) {
-            // 聊天面板打开时：常驻音乐岛画在 HUD 层（在屏幕内容之前绘制），
-            // 于是它落在面板**下方**、被面板盖住，不再遮挡聊天内容；
-            // @ 等瞬时通知横幅仍由 renderBannerForScreen 叠在面板最上层。
-            MusicIslandBanner.INSTANCE.render(g,
+        } else if (chatPanelOpen
+            && (mc.currentScreen instanceof ChatBubbleScreen scr)
+            && (scr.isSpatialRendering() || SpatialGuiCompat.isSpatialScreen(scr))) {
+            // Spatial 的 3D 面板在 world 层，HUD 在其后；这里画才是真正的平面顶部居中。
+            MentionNotificationBanner.INSTANCE.render(g,
                 mc.getWindow().getScaledWidth(),
-                mc.getWindow().getScaledHeight());
+                mc.getWindow().getScaledHeight(),
+                true);
+            g.getMatrices().popMatrix();
+            return;
         }
 
         // Spatial 的 3D 面板在 world 层绘制，HUD 在其后；查看器在这里画=不动聊天面板的平面覆盖层。
@@ -125,12 +129,12 @@ public class ChatBubbleHudOverlay {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.options == null) return;
         if (mc.currentScreen instanceof ChatBubbleScreen screen) {
-            // Spatial 模式已把横幅画进屏幕纹理；查看器由 HUD 层在 3D 平面之后绘制。
-            if (screen.isSpatialRendering()) return;
+            // Spatial 已在 HUD 层画过（在 3D 平面之后）；普通模式才走屏内叠层。
+            if (screen.isSpatialRendering() || com.niuqu.chatbubble.compat.SpatialGuiCompat.isSpatialScreen(screen)) return;
             MentionNotificationBanner.INSTANCE.render(g,
                 mc.getWindow().getScaledWidth(),
                 mc.getWindow().getScaledHeight(),
-                false);
+                true);
         }
     }
 

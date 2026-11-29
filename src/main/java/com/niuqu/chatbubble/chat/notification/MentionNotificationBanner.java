@@ -65,6 +65,10 @@ public class MentionNotificationBanner {
     private int lastLoggedExiting = -1;
     /** 聊天面板打开时音乐岛改画在面板下方，此时屏内 @ 横幅不为它让位。 */
     private boolean musicIslandSuppressed;
+    /** Spatial 面板缩放时横幅整体缩放（1=普通模式）。 */
+    private float layoutScale = 1f;
+    /** 横幅布局中心；Spatial 模式下由聊天面板提供真实中心，普通 HUD 为屏幕中心。 */
+    private float layoutCenterX;
 
     private MentionNotificationBanner() {}
 
@@ -179,15 +183,37 @@ public class MentionNotificationBanner {
     }
 
     public void render(DrawContext g, int screenW, int screenH) {
-        render(g, screenW, screenH, true);
+        render(g, screenW, screenH, true, 1f);
+    }
+
+    public void render(DrawContext g, int screenW, int screenH, boolean withMusicIsland) {
+        render(g, screenW, screenH, withMusicIsland, 1f);
     }
 
     /**
      * @param withMusicIsland 是否绘制常驻音乐岛。聊天面板打开时音乐岛改由 HUD 层画在
      *                        面板**下方**（它不常驻以外的横幅仍然叠在最上层），屏内叠层
      *                        只画 @ 横幅时传 {@code false}：不画岛，@ 横幅也不为它让位。
+     * @param layoutScale Spatial 面板宽度变化时对整叠横幅做等比缩放（1=正常）。
      */
-    public void render(DrawContext g, int screenW, int screenH, boolean withMusicIsland) {
+    public void render(DrawContext g, int screenW, int screenH, boolean withMusicIsland,
+                       float layoutScale) {
+        render(g, screenW, screenH, withMusicIsland, layoutScale, screenW / 2f);
+    }
+
+    /**
+     * Render with an explicit layout center. Spatial GUI supplies the actual chat
+     * panel center so the banner follows the panel when the sidebar or panel width
+     * changes instead of remaining centered on the full screen.
+     */
+    public void render(DrawContext g, int screenW, int screenH, boolean withMusicIsland,
+                       float layoutScale, float layoutCenterX) {
+        this.layoutScale = Math.max(0.35f, Math.min(1.5f, layoutScale));
+        this.layoutCenterX = Float.isFinite(layoutCenterX) ? layoutCenterX : screenW / 2f;
+        renderInternal(g, screenW, screenH, withMusicIsland);
+    }
+
+    private void renderInternal(DrawContext g, int screenW, int screenH, boolean withMusicIsland) {
         this.musicIslandSuppressed = !withMusicIsland;
         // 关掉 @ 横幅不应连带关掉音乐岛：两者任一需要画就继续往下走
         if (!ChatBubbleClientSetup.config().mentionBannerEnabled()
@@ -288,7 +314,7 @@ public class MentionNotificationBanner {
 
         JadeCompat.Rect jade = JadeCompat.tooltipRect();
         if (jade != null) {
-            float centerX = screenW / 2f + ChatBubbleClientSetup.config().bannerOffsetX();
+            float centerX = layoutCenterX + ChatBubbleClientSetup.config().bannerOffsetX();
             float halfW = 0f;
             for (ActiveBanner b : banners) halfW = Math.max(halfW, b.data.bannerW / 2f);
             for (ExitingBanner e : exiting) halfW = Math.max(halfW, e.data.bannerW / 2f);
@@ -407,6 +433,14 @@ public class MentionNotificationBanner {
         if (alpha <= 0.003f) return;
         MinecraftClient mc = MinecraftClient.getInstance();
 
+        float ls = layoutScale;
+        if (ls != 1f) {
+            g.getMatrices().pushMatrix();
+            g.getMatrices().translate(layoutCenterX, 0f);
+            g.getMatrices().scale(ls, ls);
+            g.getMatrices().translate(-layoutCenterX, 0f);
+        }
+
         float bgAlphaMul = alpha * (ChatBubbleClientSetup.config().bannerOpacity() / 100f);
 
         var theme = Appearance.snapshot();
@@ -415,7 +449,8 @@ public class MentionNotificationBanner {
 
         int bannerW = b.bannerW;
         int bannerH = b.bannerH;
-        int x = (screenW - bannerW) / 2 + ChatBubbleClientSetup.config().bannerOffsetX();
+        int x = Math.round(layoutCenterX - bannerW / 2f)
+            + ChatBubbleClientSetup.config().bannerOffsetX();
         int iy = (int) y;
 
         if (scale != 1f) {
@@ -478,6 +513,7 @@ public class MentionNotificationBanner {
         }
 
         if (scale != 1f) g.getMatrices().popMatrix();
+        if (ls != 1f) g.getMatrices().popMatrix();
     }
 
     // Delegates to SkinResolver: one shared, fully non-blocking implementation.
