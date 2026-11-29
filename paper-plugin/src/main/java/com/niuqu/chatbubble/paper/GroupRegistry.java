@@ -38,8 +38,9 @@ import java.util.UUID;
  * <p><b>进群邀请是 pending 语义</b>（与 Fabric 第 4 轮一致）：建群/加人**不直接把人拉进群**，
  * 只把被邀请者记进 {@code pendingInvites} 并给他发 {@code group_invite_event}(kind=INVITE)；
  * 对方回 {@code group_invite_respond} 且 accept=true 才真正进群。pending **也落盘**
- * （文件里的 {@code pendingInvites} 字段，Fabric 不认识但会忽略），因此服务端重启后
- * 被邀请者一上线就会**重新收到那条邀请**；被邀请者离线时仍然直接忽略（不排离线队列，
+ * （文件里的 {@code pendingInvites} 字段含每个目标的 {@code expiresAt}，Fabric 不认识但会忽略），
+ * 因此服务端重启后未过期邀请会被保留，被邀请者一上线就会**重新收到那条邀请**；已过期的邀请
+ * 在加载/补发时清理。被邀请者离线时仍然直接忽略（不排离线队列，
  * 与 Fabric 同一条 MVP 取舍 —— 只有「已经发出去过」的邀请才会被补发）。
  */
 final class GroupRegistry {
@@ -236,10 +237,13 @@ final class GroupRegistry {
         }
         try {
             GroupStore.Snapshot snapshot = s.read();
+            long now = System.currentTimeMillis();
             for (Group g : snapshot.groups) {
                 if (g.creator() == null || !g.hasMember(g.creator())) {
                     log("warn | invalid creator not in members | id=" + g.id() + " | creator=" + g.creator());
+                    // 权限上仍按无群主处理；只读保护保证原始 creator 不会被后续保存抹掉。
                     g.creator = null;
+                    snapshot.damaged = true;
                 }
                 groups.put(g.id(), g);
             }
@@ -251,19 +255,37 @@ final class GroupRegistry {
             if (creationDisabled) {
                 log("warn | group count over limit | groups=" + groups.size());
             }
-            // pending 里只保留「群还在」的条目，避免手改文件留下野条目
+            // pending 只保留「群还在、且未过期」的条目；旧格式（只有 UUID）在这里补一次 TTL 并迁移。
+            boolean pendingMigrated = false;
+            boolean pendingExpired = false;
             for (Map.Entry<UUID, LinkedHashSet<UUID>> entry : snapshot.pending.entrySet()) {
-                if (groups.containsKey(entry.getKey()) && !entry.getValue().isEmpty()) {
-                    pendingInvites.put(entry.getKey(), entry.getValue());
-                    // GroupStore 目前只持久化目标 UUID；重启后给恢复的邀请一个完整的新 TTL，
-                    // 避免“缺少过期字段 = 永不过期”。下一次保存会带上当前状态。
-                    Map<UUID, Long> expiry = pendingInviteAt.computeIfAbsent(
-                        entry.getKey(), k -> new LinkedHashMap<>());
-                    long until = System.currentTimeMillis() + PENDING_INVITE_TTL_MS;
-                    for (UUID target : entry.getValue()) expiry.putIfAbsent(target, until);
+                if (!groups.containsKey(entry.getKey()) || entry.getValue().isEmpty()) {
+                    continue;
+                }
+                Map<UUID, Long> storedExpiry = snapshot.pendingExpiry.get(entry.getKey());
+                LinkedHashSet<UUID> valid = new LinkedHashSet<>();
+                Map<UUID, Long> expiry = new LinkedHashMap<>();
+                for (UUID target : entry.getValue()) {
+                    Long exp = storedExpiry == null ? null : storedExpiry.get(target);
+                    if (exp == null || exp <= 0L) {
+                        exp = now + PENDING_INVITE_TTL_MS;
+                        pendingMigrated = true;
+                    }
+                    if (exp <= now) {
+                        pendingExpired = true;
+                        continue;
+                    }
+                    valid.add(target);
+                    expiry.put(target, exp);
+                }
+                if (!valid.isEmpty()) {
+                    pendingInvites.put(entry.getKey(), valid);
+                    pendingInviteAt.put(entry.getKey(), expiry);
                 }
             }
-            if (snapshot.migrated && !persistenceReadOnly) save("migration");
+            if (!persistenceReadOnly && (snapshot.migrated || pendingMigrated || pendingExpired)) {
+                save(pendingExpired ? "invite_cleanup" : "migration");
+            }
             if (snapshot.groups.isEmpty() && groups.isEmpty()) {
                 log("store ready (no file yet) | pending=" + pendingCount() + " | file=" + s.file());
             } else {
@@ -291,7 +313,7 @@ final class GroupRegistry {
             return;
         }
         try {
-            int bytes = s.write(groups.values(), pendingInvites);
+            int bytes = s.write(groups.values(), pendingInvites, pendingInviteAt);
             log("store saved | via=" + reason + " | groups=" + groups.size()
                 + " | pending=" + pendingCount() + " | bytes=" + bytes + " | file=" + s.file());
         } catch (Throwable t) {
@@ -576,10 +598,12 @@ final class GroupRegistry {
             && System.currentTimeMillis() > expiry.get(me)) {
             if (pending != null) pending.remove(me);
             expiry.remove(me);
+            save("invite_cleanup");
             return;
         }
         if (g.hasMember(me)) {
             if (pending != null && pending.remove(me)) {
+                if (expiry != null) expiry.remove(me);
                 save("invite_cleanup");
             }
             log("invite_respond ignored | already member | player=" + name(player) + " | " + g.id());
@@ -590,6 +614,7 @@ final class GroupRegistry {
                 + " | group=" + g.id() + " | accept=" + payload.accept());
             return;
         }
+        if (expiry != null) expiry.remove(me);
         String inviterName = nameOf(g.creator(), "");
         Player creator = g.creator() == null ? null : online(g.creator());
 
@@ -875,13 +900,23 @@ final class GroupRegistry {
         UUID me = player.getUniqueId();
         int replayed = 0;
         boolean cleaned = false;
+        long now = System.currentTimeMillis();
         for (Map.Entry<UUID, LinkedHashSet<UUID>> entry : pendingInvites.entrySet()) {
             if (!entry.getValue().contains(me)) {
+                continue;
+            }
+            Map<UUID, Long> expiry = pendingInviteAt.get(entry.getKey());
+            Long expiresAt = expiry == null ? null : expiry.get(me);
+            if (expiresAt == null || expiresAt <= now) {
+                entry.getValue().remove(me);
+                if (expiry != null) expiry.remove(me);
+                cleaned = true;
                 continue;
             }
             Group g = groups.get(entry.getKey());
             if (g == null || g.hasMember(me)) {
                 entry.getValue().remove(me);
+                if (expiry != null) expiry.remove(me);
                 cleaned = true;
                 continue;
             }

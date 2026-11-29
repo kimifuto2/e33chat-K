@@ -180,7 +180,7 @@ powershell -ExecutionPolicy Bypass -File verify\run-verify.ps1
 文件不存在=空且不创建文件、建群后立刻写盘、原子写的 `.tmp` 不残留、JSON 字段名与 Fabric 一致
 `id/name/creator/members/uuid`、中文与 `<&>` 原样落盘（对应 Gson `disableHtmlEscaping`）、
 pending 邀请跨重启存活且登录时补发、接受/改名/踢人/解散在重启后各自保持（解散不复活）、
-能读 Fabric 写出来的文件（无 `pendingInvites` 键、`creator` 为空串、空成员群被跳过）、
+能读 Fabric 写出来的文件（无 `pendingInvites` 键、坏成员/无效 creator 进入只读、空成员群被跳过）、
 未知顶层键被忽略、坏文件只记日志不崩不覆盖、**保存失败时旧文件逐字节不变而内存态照常更新**。
 
 ## 构建
@@ -329,7 +329,7 @@ Paper 侧实现的是 Fabric 端 `GroupRegistry` 的**同一条行为线**（不
 | 项目 | 值 |
 |---|---|
 | 文件路径 | `<世界根目录>/serverconfig/e33chat-groups.json`（代码里 = `getWorlds().get(0).getWorldFolder()` 的 world 根 + `serverconfig/e33chat-groups.json`；与 Fabric 的 `WorldSavePath.ROOT` 语义相同） |
-| 格式版本 | `"version": 1`（与 Fabric 同值，读取时不校验，容忍更高版本） |
+| 格式版本 | `"version": 2`（读取时不校验，容忍更高版本） |
 | 加载时机 | 插件 `onEnable`（世界已加载完毕）——文件不存在 = 空，**不会**顺手创建文件 |
 | 保存时机 | 建群 / 邀请发出 / 接受或拒绝邀请 / 踢人 / 退群 / 改名 / 解散 / 群空自动删除 / 登录时清理失效 pending，以及 `onDisable` 再保存一次 |
 | 写盘方式 | 先写同目录 `e33chat-groups.json.tmp`（`FileChannel.force` 刷盘）→ `Files.move(..., ATOMIC_MOVE, REPLACE_EXISTING)` 原子替换；不支持原子改名时退化为普通替换。失败只记日志，旧文件保持完整 |
@@ -345,7 +345,7 @@ JSON 结构与 Fabric 端**逐字段一致**（Fabric 的 `GroupRegistry.saveToD
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "groups": [
     {
       "id": "群 UUID",
@@ -357,7 +357,12 @@ JSON 结构与 Fabric 端**逐字段一致**（Fabric 的 `GroupRegistry.saveToD
     }
   ],
   "pendingInvites": [
-    { "group": "群 UUID", "players": ["还没回应邀请的玩家 UUID"] }
+    {
+      "group": "群 UUID",
+      "players": [
+        { "uuid": "还没回应邀请的玩家 UUID", "expiresAt": 1700000000000 }
+      ]
+    }
   ]
 }
 ```
@@ -368,10 +373,13 @@ JSON 结构与 Fabric 端**逐字段一致**（Fabric 的 `GroupRegistry.saveToD
   所以 Paper 写出的文件 Fabric 能直接读；反过来 Fabric 保存时会把 `pendingInvites` 丢掉
   （= pending 邀请失效，群本身不受影响）。只有「同一个世界目录先后被 Fabric 服和 Paper 服打开」
   才会遇到这种差异。
+- 每个 pending 邀请持久化 `expiresAt`（epoch 毫秒）；加载与登录补发都会先清理过期项，重启不会
+  重新计算完整 TTL。旧版只有 UUID 字符串的 `players` 会在首次加载时补一次 TTL 并迁移为对象格式。
 - 字符串按 Gson `disableHtmlEscaping` 的语义转义（`< > & = '` 不转义，只有引号/反斜杠/控制字符/
   U+2028/U+2029 转义），中文与 emoji 以 UTF-8 原样落盘；手改文件带不带 UTF-8 BOM 都能读。
-- 读取容错与 Fabric 一致：单个群/单个成员坏掉只丢那一条，**成员表为空的群不加载**，
-  整个文件损坏只记 `store load failed` 并以空状态启动（**不会覆盖**坏文件，方便运维手工修）。
+- 读取容错与 Fabric 一致：单个群/成员项坏掉、缺少 `groups` 数组、空白文件、无效 creator 都进入
+  **只读保护**（有效群仍可读/展示，但本进程不再写盘），避免停服保存覆盖原文件；整个文件损坏只记
+  `store load failed` 并以空状态启动（**不会覆盖**坏文件，方便运维手工修）。
 
 > ⚠️ **这个文件是服务端机密**：里面有玩家 UUID 与群名，**不要**放进 Web 可访问目录或随整合包分发。
 > 它在**世界目录里**，所以会跟着地图存档一起备份/回档 —— 换周目/回档会连群状态一起回退；
