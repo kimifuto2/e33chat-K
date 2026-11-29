@@ -17,7 +17,12 @@ import java.util.List;
 public final class ImageEntry {
     public enum State { LOADING, LOADED, FAILED }
 
+    private static final java.util.concurrent.atomic.AtomicLong NEXT_TEXTURE_SEQ =
+        new java.util.concurrent.atomic.AtomicLong();
+
     private final String url;
+    /** Unique across all image entries; never derive texture ids from URL.hashCode(). */
+    private final long textureSeq = NEXT_TEXTURE_SEQ.incrementAndGet();
     private volatile State state = State.LOADING;
     private volatile Identifier textureId;
     private volatile List<Identifier> frameIds = List.of();
@@ -34,6 +39,7 @@ public final class ImageEntry {
 
     public String url() { return url; }
     public State state() { return state; }
+    long textureSeq() { return textureSeq; }
 
     /** First frame (or the only frame for a static image). */
     public Identifier textureId() {

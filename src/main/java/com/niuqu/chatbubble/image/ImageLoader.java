@@ -1,10 +1,7 @@
 package com.niuqu.chatbubble.image;
 
 import com.mojang.logging.LogUtils;
-import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -173,8 +170,7 @@ public final class ImageLoader {
         }
         if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false;
         try {
-            URI uri = new URI(url);
-            return uri.getHost() != null;
+            return ImageUrlPolicy.isUsableHttpUrl(url);
         } catch (Exception e) {
             return false;
         }
@@ -275,16 +271,9 @@ public final class ImageLoader {
                     return;
                 }
             } else {
-                HttpResponse<byte[]> resp = CLIENT.send(
-                    HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS)).build(),
-                    HttpResponse.BodyHandlers.ofByteArray());
+                body = ImageUrlPolicy.fetch(url, MAX_RECEIVE_BYTES,
+                    Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS));
                 t1 = System.currentTimeMillis();
-                if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                    entry.markFailed("http " + resp.statusCode());
-                    LOGGER.info("[e33chat] image fetch {} -> HTTP {} ({}ms)", url, resp.statusCode(), t1 - t0);
-                    return;
-                }
-                body = resp.body();
                 if (body == null || body.length == 0 || body.length > MAX_RECEIVE_BYTES) {
                     entry.markFailed("empty or too large");
                     LOGGER.info("[e33chat] image fetch {} -> bad body {} bytes ({}ms)", url, body == null ? 0 : body.length, t1 - t0);
@@ -340,7 +329,7 @@ public final class ImageLoader {
                 // Re-register unconditionally (destroy first to avoid leaking the
                 // previous NativeImageBackedTexture on cache eviction + reload).
                 try {
-                    Identifier id = Identifier.of("e33chat", "img/" + hash(url));
+                    Identifier id = Identifier.of("e33chat", "img/" + entry.textureSeq());
                     TextureManager tm = MinecraftClient.getInstance().getTextureManager();
                     tm.destroyTexture(id);
                     tm.registerTexture(id, new NativeImageBackedTexture(() -> "e33chat_uploaded", uploadImage.image()));
@@ -386,7 +375,7 @@ public final class ImageLoader {
                 for (Identifier old : entry.textureIds()) tm.destroyTexture(old);
                 java.util.List<Identifier> ids = new java.util.ArrayList<>(images.size());
                 for (int i = 0; i < images.size(); i++) {
-                    Identifier id = Identifier.of("e33chat", "img/" + hash(url) + "/f" + i);
+                    Identifier id = Identifier.of("e33chat", "img/" + entry.textureSeq() + "/f" + i);
                     tm.destroyTexture(id);
                     tm.registerTexture(id, new NativeImageBackedTexture(() -> "e33chat_gif", images.get(i)));
                     ids.add(id);
@@ -400,10 +389,6 @@ public final class ImageLoader {
                 LOGGER.info("[e33chat] gif upload FAILED {}: {}", url, t.toString());
             }
         });
-    }
-
-    private static String hash(String url) {
-        return Integer.toHexString(url.hashCode());
     }
 
     /** Package-private hooks for unit tests. */
