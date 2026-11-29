@@ -7,9 +7,6 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.Identifier;
 
-import java.net.URI;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -103,14 +100,7 @@ public final class FullImageLoader {
             if (url.startsWith("e33chat://")) {
                 body = MediaClient.fetch(url.substring("e33chat://media/".length()));
             } else {
-                HttpResponse<byte[]> resp = ImageLoader.client().send(
-                    HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(60)).build(),
-                    HttpResponse.BodyHandlers.ofByteArray());
-                if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                    entry.markFailed("http " + resp.statusCode());
-                    return;
-                }
-                body = resp.body();
+                body = ImageUrlPolicy.fetch(url, MAX_BYTES, Duration.ofSeconds(60));
             }
             if (body == null || body.length == 0 || body.length > MAX_BYTES) {
                 entry.markFailed("empty or too large");
@@ -149,7 +139,7 @@ public final class FullImageLoader {
                     return;
                 }
                 try {
-                    Identifier id = Identifier.fromNamespaceAndPath("e33chat", "img_full/" + Math.abs(url.hashCode()));
+                    Identifier id = Identifier.fromNamespaceAndPath("e33chat", "img_full/" + entry.textureSeq());
                     TextureManager tm = Minecraft.getInstance().getTextureManager();
                     tm.release(id);
                     tm.register(id, new DynamicTexture(() -> "e33chat_full", uploaded.image()));
@@ -188,7 +178,7 @@ public final class FullImageLoader {
                 for (Identifier old : entry.textureIds()) tm.release(old);
                 java.util.List<Identifier> ids = new java.util.ArrayList<>(images.size());
                 for (int i = 0; i < images.size(); i++) {
-                    Identifier id = Identifier.fromNamespaceAndPath("e33chat", "img_full/" + Math.abs(url.hashCode()) + "/f" + i);
+                    Identifier id = Identifier.fromNamespaceAndPath("e33chat", "img_full/" + entry.textureSeq() + "/f" + i);
                     tm.release(id);
                     tm.register(id, new DynamicTexture(() -> "e33chat_full_gif", images.get(i)));
                     ids.add(id);
@@ -215,10 +205,7 @@ public final class FullImageLoader {
                 if (url.startsWith("e33chat://")) {
                     body = MediaClient.fetch(url.substring("e33chat://media/".length()));
                 } else {
-                    HttpResponse<byte[]> resp = ImageLoader.client().send(
-                        HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(60)).build(),
-                        HttpResponse.BodyHandlers.ofByteArray());
-                    if (resp.statusCode() >= 200 && resp.statusCode() < 300) body = resp.body();
+                    body = ImageUrlPolicy.fetch(url, MAX_BYTES, Duration.ofSeconds(60));
                 }
             } catch (Throwable t) {
                 LOGGER.warn("[e33chat] image save fetch failed: {}", url, t);
