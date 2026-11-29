@@ -432,7 +432,7 @@ public class ChatBubbleMod implements ModInitializer {
         // /e33chat template commands + /e33chat gui
         com.niuqu.chatbubble.command.E33ChatCommands.register();
 
-        // 群主 60 天未登录清理：启动时先 ensureLoaded，之后每 30 分钟检查一次。
+        // 群主 60 天未登录清理：启动时先 ensureLoaded，之后每 5 分钟检查一次。
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             try {
                 com.niuqu.chatbubble.server.GroupRegistry.ensureLoaded(server);
@@ -443,7 +443,7 @@ public class ChatBubbleMod implements ModInitializer {
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             long now = System.currentTimeMillis();
-            if (now - lastGroupCleanupAt < 30L * 60L * 1000L) return;
+            if (now - lastGroupCleanupAt < 5L * 60L * 1000L) return;
             lastGroupCleanupAt = now;
             try {
                 com.niuqu.chatbubble.server.GroupRegistry.cleanupInactive(server, now);

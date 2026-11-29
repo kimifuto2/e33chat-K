@@ -54,7 +54,7 @@ final class GroupRegistry {
     static final int MAX_GROUPS_PER_PLAYER = 20;
     static final long CREATE_COOLDOWN_MS = 10_000L;
     static final long OWNER_INACTIVE_MS = 60L * 24 * 60 * 60 * 1000;
-    /** 在线群主心跳落盘间隔（异常崩溃时最多丢 5 分钟的活跃时间）。 */
+    /** 在线群主心跳落盘间隔（异常崩溃时最多丢约 5 分钟的活跃时间）。 */
     private static final long OWNER_HEARTBEAT_SAVE_MS = 5L * 60 * 1000;
     static final long PENDING_INVITE_TTL_MS = 10L * 60 * 1000;
 

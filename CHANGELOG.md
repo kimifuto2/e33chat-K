@@ -29,7 +29,7 @@
 - 只读或保存失败时，Fabric/Paper 的创建/改名/邀请/接受/踢人/退出/解散/转让/管理员删群等变更会拒绝或回滚（含 pending 邀请），不再向客户端广播“成功”；建群冷却表在创建时清理过期项。
 - Paper 邀请改为“先登记 pending 并保存成功，再发送邀请事件”；拒绝/过期/满员/接受失败都会恢复 pending 与 expiresAt。
 - Paper 建群把群与 pending 邀请合并为一次写盘，失败整群回滚；登录补发清理邀请时先提交清理，成功后才发送有效邀请，失败恢复 pending/expiresAt。
-- Fabric/Paper 定期清理时给在线群主做 5 分钟一次的心跳落盘，降低异常崩溃后 ownerLastSeen 过期误判风险。
+- Fabric/Paper 定期清理任务缩短为每 5 分钟运行一次，并给在线群主做 5 分钟节流的心跳落盘，降低异常崩溃后 ownerLastSeen 过期误判风险。
 - 加载时重复成员 UUID 标记只读，保留第一条成员记录，避免静默覆盖名字。
 - Paper：pending 邀请落盘 `expiresAt`；加载/登录补发时清理过期邀请，重启不再重置 TTL；旧 UUID 字符串格式一次性迁移。
 - Fabric：停服改为先保存再清空，确保 ownerLastSeen 落盘；坏群项/坏成员项/无效 creator/坏时间戳标记只读；只读状态跳过自动解散。

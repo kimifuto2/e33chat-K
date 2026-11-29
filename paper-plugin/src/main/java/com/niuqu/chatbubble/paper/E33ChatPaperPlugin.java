@@ -100,7 +100,7 @@ public final class E33ChatPaperPlugin extends JavaPlugin implements PluginMessag
             GroupRegistry.cleanupInactive(System.currentTimeMillis());
             getServer().getScheduler().runTaskTimer(this,
                 () -> GroupRegistry.cleanupInactive(System.currentTimeMillis()),
-                20L * 60L, 20L * 60L * 30L);
+                20L * 60L, 20L * 60L * 5L);
         } catch (Throwable t) {
             getLogger().warning("[E33Chat] group cleanup scheduler failed | " + t);
         }
