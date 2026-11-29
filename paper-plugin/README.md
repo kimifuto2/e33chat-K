@@ -158,10 +158,11 @@ Fabric 客户端 --C2S e33chat:player_action--> PlayerActionRelay --S2C player_a
 
 同一脚本的第二阶段还用 **paper-api 自己的 `StandardMessenger.validateAndCorrectChannel`** 逐个校验
 16 个通道名（注册非法通道名会让 `registerIncomingPluginChannel` 抛异常 → 插件在 `onEnable` 里自杀，
-所以这不是装饰性检查）：
+所以这不是装饰性检查）；第三阶段用 `java.lang.reflect.Proxy` 造出**假玩家/假服务端**，把
+`GroupRegistry` / `PlayerActionRelay` 的状态机**真跑一遍**（不需要服务器、不需要客户端）：
 
 ```powershell
-$env:JAVA_HOME = 'C:\BianChengJA\JDK\JDK25'      # 26.x 分支用 JDK25（paper-api class 主版本 69）
+$env:JAVA_HOME = 'C:\BianChengJA\JDK21'      # 26.3 / 26.2 分支换成 JDK25
 powershell -ExecutionPolicy Bypass -File verify\run-verify.ps1
 # → checks run : 101 / failures : 0 / RESULT: ALL BYTE CHECKS PASSED
 # → ACCEPT 16 个 e33chat:*（含负面对照 REJECT: Channel must contain : separator）
@@ -169,21 +170,17 @@ powershell -ExecutionPolicy Bypass -File verify\run-verify.ps1
 # → overall exit code = 0
 ```
 
-> 阶段 1（字节比对）在本分支跑的是 **yarn 1.21.11 的 `PacketByteBuf`**（校验器 import 的就是这个名字）——
-> 26.x 客户端用的是 mojmap 的 `FriendlyByteBuf`。两者原语语义已用 javap 核对一致
-> （`writeUUID` = 两个 `writeLong`、`writeBoolean` = netty 单字节、`writeUtf` -> `Utf8String.write`
-> = VarInt 字节长度 + UTF-8），且阶段 3 已与 paper-api 26.x 一起跑通；阶段 2/3 各分支都能直接跑。
-
 第三个阶段的前 76 项覆盖的是**行为**（不是字节）：建群只把勾选的人放进 pending、accept 才进群、
 未受邀者伪造 accept 无效、仅创建者能邀请/解散、任何成员能改名/踢人但创建者不可被踢、
 群消息 relay 含发送者且 msgHash 会归一化、非成员收发一律丢弃、动作不回给发送者、
-三种 scope 的收件人集合、未知 `verbId` / 空正文被拒。
+三种 scope 的收件人集合、未知 `verbId` / 空正文被拒。所有发出去的包都用本插件自己的
+`McCodec.Reader` 解码回来断言字段（顺带验证「编码器写出的东西能被同一套解码器读回」）。
 
 后 31 项是**持久化**（用临时目录当世界目录，真跑「保存 → 模拟重启 → 读回」）：
 文件不存在=空且不创建文件、建群后立刻写盘、原子写的 `.tmp` 不残留、JSON 字段名与 Fabric 一致
 `id/name/creator/members/uuid`、中文与 `<&>` 原样落盘（对应 Gson `disableHtmlEscaping`）、
 pending 邀请跨重启存活且登录时补发、接受/改名/踢人/解散在重启后各自保持（解散不复活）、
-能读 Fabric 写出来的文件（无 `pendingInvites` 键、`creator` 为空串、空成员群被跳过）、
+能读 Fabric 写出来的文件（无 `pendingInvites` 键、坏成员/无效 creator 进入只读、空成员群被跳过）、
 未知顶层键被忽略、坏文件只记日志不崩不覆盖、**保存失败时旧文件逐字节不变而内存态照常更新**。
 
 ## 构建
@@ -197,7 +194,7 @@ $env:JAVA_HOME = 'C:\BianChengJA\JDK\JDK25'   # paper-api 26.x 的 class 主版�
 & 'C:\AI\ds harness\工作区\聊天mod移植1.21.11\gradle-dist\gradle-9.8.2\bin\gradle.bat' --no-daemon --console=plain build
 ```
 
-产物：`build/libs/E33ChatPaper-26.2-3.2.3.jar`（**78,314 字节**，`paper-api` 是 `compileOnly`，不打进 jar）。
+产物：`build/libs/E33ChatPaper-26.2-3.2.3.jar`（**83,591 字节**，`paper-api` 是 `compileOnly`，不打进 jar）。
 
 | 项目 | 值 |
 |---|---|
@@ -342,7 +339,7 @@ Paper 侧实现的是 Fabric 端 `GroupRegistry` 的**同一条行为线**（不
 | 项目 | 值 |
 |---|---|
 | 文件路径 | `<世界根目录>/serverconfig/e33chat-groups.json`（代码里 = `getWorlds().get(0).getWorldFolder()` 的 world 根 + `serverconfig/e33chat-groups.json`；与 Fabric 的 `LevelResource.ROOT` 语义相同） |
-| 格式版本 | `"version": 1`（与 Fabric 同值，读取时不校验，容忍更高版本） |
+| 格式版本 | `"version": 2`（读取时不校验，容忍更高版本） |
 | 加载时机 | 插件 `onEnable`（世界已加载完毕）——文件不存在 = 空，**不会**顺手创建文件 |
 | 保存时机 | 建群 / 邀请发出 / 接受或拒绝邀请 / 踢人 / 退群 / 改名 / 解散 / 群空自动删除 / 登录时清理失效 pending，以及 `onDisable` 再保存一次 |
 | 写盘方式 | 先写同目录 `e33chat-groups.json.tmp`（`FileChannel.force` 刷盘）→ `Files.move(..., ATOMIC_MOVE, REPLACE_EXISTING)` 原子替换；不支持原子改名时退化为普通替换。失败只记日志，旧文件保持完整 |
@@ -361,7 +358,7 @@ JSON 结构与 Fabric 端**逐字段一致**（Fabric 的 `GroupRegistry.saveToD
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "groups": [
     {
       "id": "群 UUID",
@@ -373,7 +370,12 @@ JSON 结构与 Fabric 端**逐字段一致**（Fabric 的 `GroupRegistry.saveToD
     }
   ],
   "pendingInvites": [
-    { "group": "群 UUID", "players": ["还没回应邀请的玩家 UUID"] }
+    {
+      "group": "群 UUID",
+      "players": [
+        { "uuid": "还没回应邀请的玩家 UUID", "expiresAt": 1700000000000 }
+      ]
+    }
   ]
 }
 ```
@@ -384,10 +386,22 @@ JSON 结构与 Fabric 端**逐字段一致**（Fabric 的 `GroupRegistry.saveToD
   所以 Paper 写出的文件 Fabric 能直接读；反过来 Fabric 保存时会把 `pendingInvites` 丢掉
   （= pending 邀请失效，群本身不受影响）。只有「同一个世界目录先后被 Fabric 服和 Paper 服打开」
   才会遇到这种差异。
+- 每个 pending 邀请持久化 `expiresAt`（epoch 毫秒）；加载与登录补发都会先清理过期项，重启不会
+  重新计算完整 TTL。旧版只有 UUID 字符串的 `players` 会在首次加载时补一次 TTL 并迁移为对象格式。
 - 字符串按 Gson `disableHtmlEscaping` 的语义转义（`< > & = '` 不转义，只有引号/反斜杠/控制字符/
   U+2028/U+2029 转义），中文与 emoji 以 UTF-8 原样落盘；手改文件带不带 UTF-8 BOM 都能读。
-- 读取容错与 Fabric 一致：单个群/单个成员坏掉只丢那一条，**成员表为空的群不加载**，
-  整个文件损坏只记 `store load failed` 并以空状态启动（**不会覆盖**坏文件，方便运维手工修）。
+- 读取容错与 Fabric 一致：单个群/成员项坏掉、缺少 `groups` 数组、空白文件、无效 creator、
+  非法或远超当前时间的 `createdAt/ownerLastSeen` 都进入 **只读保护**（有效群仍可读/展示，
+  但本进程不再写盘，自动解散也会跳过）；缺少 `ownerLastSeen` 的旧群按迁移时刻补齐，不按
+  `createdAt` 推断，避免老群被立即解散。整个文件损坏只记 `store load failed` 并以空状态启动
+  （**不会覆盖**坏文件，方便运维手工修）。
+- 新对象格式邀请的 `expiresAt` 必须存在、为正数，且不超过当前时间 24 小时（邀请 TTL 只有 10 分钟，
+  留一天时钟容差）；缺失/非数字/非正数/超远未来值按损坏处理并进入只读，不会再被当作旧格式续期。
+- 重复群 ID、重复 pending 群 ID、同一邀请里的重复玩家 UUID、重复成员 UUID 都视为损坏并进入只读；
+  只读时创建/改名/邀请/接受/踢人/退出/解散/转让会被拒绝，保存失败则回滚（含 pending/expiresAt）
+  并停止广播成功状态。邀请采用“先保存 pending，再发送邀请事件”的顺序；建群把群与 pending
+  合并为一次写盘；登录补发先保存清理结果，成功后才发送有效邀请，失败时恢复 pending/expiresAt。
+- 在线群主的 `ownerLastSeen` 每 5 分钟做一次心跳落盘，异常崩溃时最多丢失约 5 分钟活跃时间。
 
 > ⚠️ **这个文件是服务端机密**：里面有玩家 UUID 与群名，**不要**放进 Web 可访问目录或随整合包分发。
 > 它在**世界目录里**，所以会跟着地图存档一起备份/回档 —— 换周目/回档会连群状态一起回退；
@@ -517,6 +531,6 @@ verify/
 
 ## 图片消息（P3，3.2.1）
 
-- 新增 `e33chat:image_message`（C2S）与 `e33chat:image_message_relay`（S2C）：客户端最多 9 张图 + 文字说明放入一条载荷，插件按 scope 转发给公屏 / 群聊 / 私聊范围内的其他在线玩家。
+- 新增 `e33chat:image_message`（C2S）与 `e33chat:image_message_relay`（S2C）：客户端把最多 9 张图 + 文字说明放入一条载荷，插件按 `scope` 转发给公屏 / 群聊 / 私聊范围内的其他在线玩家。
 - 与 Fabric 客户端字段顺序、UUID/String 编码逐字节一致；旧客户端或旧插件自动回退文本分条。
 - 插件只中继消息，不上传/保存图片；图片 URL 仍由客户端上传到服务端媒体（Fabric）或第三方图床（Paper）。
