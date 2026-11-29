@@ -440,7 +440,7 @@ public class ChatBubbleMod implements ModInitializer {
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             long now = System.currentTimeMillis();
-            if (now - lastGroupCleanupAt < 30L * 60L * 1000L) return;
+            if (now - lastGroupCleanupAt < 5L * 60L * 1000L) return;
             lastGroupCleanupAt = now;
             try {
                 com.niuqu.chatbubble.server.GroupRegistry.cleanupInactive(server, now);
