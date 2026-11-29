@@ -20,6 +20,7 @@ import java.net.URI;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -34,6 +35,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * URL safety and bounded HTTP body reading for chat-sourced images.
@@ -67,15 +69,16 @@ public final class ImageUrlPolicy {
     /**
      * DNS is a blocking native call; run it off the image worker pool with a timeout.
      * A pool uses a synchronous queue, so a saturated resolver fails fast instead of
-     * accumulating an unbounded queue. If both native resolver threads stop responding
-     * to interrupt (cancel is best-effort), a new generation of resolver threads is
-     * started so later requests are not permanently fail-closed; the generation cap
-     * bounds leaked native threads.
+     * accumulating an unbounded queue. A short burst only gets "resolver busy"; only a
+     * pool that has shown no activity for {@link #DNS_STUCK_NANOS} is replaced, and a
+     * retired pool stops counting against the budget once its threads terminate.
      */
     private static final Object DNS_LOCK = new Object();
     private static final int DNS_THREADS = 2;
-    private static final int MAX_DNS_GENERATIONS = 8;
-    private static volatile ThreadPoolExecutor dnsPool = newDnsPool(0);
+    private static final int MAX_RETIRED_DNS_POOLS = 7;
+    private static final long DNS_STUCK_NANOS = TimeUnit.SECONDS.toNanos(5);
+    private static final List<DnsPool> RETIRED_DNS_POOLS = new ArrayList<>();
+    private static volatile DnsPool dnsPool = new DnsPool(0);
     private static int dnsGeneration;
 
     static {
@@ -139,30 +142,53 @@ public final class ImageUrlPolicy {
         return true;
     }
 
-    private static ThreadPoolExecutor newDnsPool(int generation) {
-        return new ThreadPoolExecutor(DNS_THREADS, DNS_THREADS, 0L, TimeUnit.MILLISECONDS,
-            new SynchronousQueue<>(), r -> {
-                Thread t = new Thread(r, "e33chat-image-dns-" + generation);
-                t.setDaemon(true);
-                return t;
-            }, new ThreadPoolExecutor.AbortPolicy());
+    private static final class DnsPool {
+        final ThreadPoolExecutor executor;
+        final AtomicLong lastActivityNanos = new AtomicLong(System.nanoTime());
+
+        DnsPool(int generation) {
+            this.executor = new ThreadPoolExecutor(DNS_THREADS, DNS_THREADS, 0L, TimeUnit.MILLISECONDS,
+                new SynchronousQueue<>(), r -> {
+                    Thread t = new Thread(r, "e33chat-image-dns-" + generation);
+                    t.setDaemon(true);
+                    return t;
+                }, new ThreadPoolExecutor.AbortPolicy());
+        }
+
+        Future<InetAddress[]> submit(String host) {
+            return executor.submit(() -> {
+                lastActivityNanos.set(System.nanoTime());
+                try {
+                    return InetAddress.getAllByName(host);
+                } finally {
+                    lastActivityNanos.set(System.nanoTime());
+                }
+            });
+        }
+
+        boolean stuck(long nowNanos) {
+            return nowNanos - lastActivityNanos.get() >= DNS_STUCK_NANOS;
+        }
     }
 
     private static Future<InetAddress[]> submitDns(String host) throws IOException {
-        for (int attempt = 0; attempt <= MAX_DNS_GENERATIONS + 1; attempt++) {
-            ThreadPoolExecutor pool = dnsPool;
+        for (int attempt = 0; attempt <= MAX_RETIRED_DNS_POOLS + 2; attempt++) {
+            DnsPool pool = dnsPool;
             try {
-                return pool.submit(() -> InetAddress.getAllByName(host));
+                return pool.submit(host);
             } catch (RejectedExecutionException e) {
                 synchronized (DNS_LOCK) {
                     if (dnsPool != pool) continue;
-                    if (dnsGeneration >= MAX_DNS_GENERATIONS) {
+                    if (!pool.stuck(System.nanoTime())) {
+                        throw new IOException("image DNS resolver busy", e);
+                    }
+                    RETIRED_DNS_POOLS.removeIf(p -> p.executor.isTerminated());
+                    if (RETIRED_DNS_POOLS.size() >= MAX_RETIRED_DNS_POOLS) {
                         throw new IOException("image DNS resolver exhausted", e);
                     }
-                    ThreadPoolExecutor old = dnsPool;
-                    dnsGeneration++;
-                    dnsPool = newDnsPool(dnsGeneration);
-                    old.shutdownNow();
+                    RETIRED_DNS_POOLS.add(pool);
+                    pool.executor.shutdownNow();
+                    dnsPool = new DnsPool(++dnsGeneration);
                 }
             }
         }
