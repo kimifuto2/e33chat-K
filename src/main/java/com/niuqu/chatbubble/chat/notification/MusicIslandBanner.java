@@ -73,10 +73,10 @@ public final class MusicIslandBanner {
     /** Boss 血条底边与胶囊之间的最小间距（血条是原版 HUD，位置不能动，只能胶囊让位）。 */
     private static final int BOSS_GAP = 4;
     private static final double JADE_SHIFT_TAU_MS = 90.0;
-    /** 与 Jade / Boss 血条冲突时折叠成的小白条：宽 64、高 4、距屏幕上缘 4px。 */
+    /** 与 Jade / Boss 血条冲突时折叠成的小白条：宽 64、高 2、距屏幕上缘 1px。 */
     private static final int BAR_W = 64;
-    private static final int BAR_H = 4;
-    private static final int BAR_TOP = 4;
+    private static final int BAR_H = 2;
+    private static final int BAR_TOP = 1;
     /** 折叠/展开动画时间常数（120ms 指数平滑）。 */
     private static final float COLLAPSE_TAU_MS = 120f;
 
@@ -298,7 +298,7 @@ public final class MusicIslandBanner {
      */
     /**
      * 冲突折叠：Boss 血条或与其水平重叠的 Jade 描述框出现时，完整胶囊平滑收缩成
-     * 顶部居中的白色小条（距屏幕上缘 4px），而不是向下平移占用屏幕空间。
+     * 顶部居中的白色小条（距屏幕上缘 1px），而不是向下平移占用屏幕空间。
      * 使用 120ms 指数平滑；冲突消失后按同一路径展开。
      */
     private void updateCollapse(long nowMs) {
