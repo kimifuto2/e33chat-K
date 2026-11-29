@@ -26,6 +26,8 @@ import java.util.List;
 public final class SpatialGuiCompat {
     private static final String SPATIAL_MOD_ID = "spatial_gui";
     private static final String SCREEN_CLASS = ChatBubbleScreen.class.getName();
+    /** 独立全屏查看器不进入 3D。 */
+    private static final String VIEWER_CLASS = "com.niuqu.chatbubble.ui.ImageViewerScreen";
     private static final int MAX_ATTEMPTS = 600;
 
     private static boolean done;
@@ -64,6 +66,12 @@ public final class SpatialGuiCompat {
             List<String> enabled = asMutableList(enabledField.get(guiConfig));
             List<String> disabled = asMutableList(disabledField.get(guiConfig));
             List<String> seen = asMutableList(seenField.get(guiConfig));
+
+            // 即使开了 allScreens，独立查看器也保持普通平面 Screen。
+            if (!disabled.contains(VIEWER_CLASS)) {
+                disabled.add(VIEWER_CLASS);
+                disabledField.set(guiConfig, disabled);
+            }
 
             boolean changed = false;
             if (disabled.contains(SCREEN_CLASS)) {

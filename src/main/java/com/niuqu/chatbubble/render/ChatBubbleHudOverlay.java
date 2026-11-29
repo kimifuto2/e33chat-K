@@ -63,13 +63,16 @@ public class ChatBubbleHudOverlay {
             MentionNotificationBanner.INSTANCE.render(g,
                 mc.getWindow().getGuiScaledWidth(),
                 mc.getWindow().getGuiScaledHeight());
-        } else if (chatPanelOpen) {
-            // 聊天面板打开时：常驻音乐横幅画在 HUD 层。Gui.extractRenderState 里先提取
-            // hud、后提取 screen，所以 HUD 层的画在面板**下方**、被面板盖住（与 1.21.11 一致）；
-            // 不能再走 ScreenEvents.afterExtract 那条路径，那会浮到面板之上。
-            MusicIslandBanner.INSTANCE.render(g,
+        } else if (chatPanelOpen
+            && (mc.gui.screen() instanceof ChatBubbleScreen scr)
+            && (scr.isSpatialRendering() || com.niuqu.chatbubble.compat.SpatialGuiCompat.isSpatialScreen(scr))) {
+            // Spatial 的 3D 面板在 world 层，HUD 在其后；这里画才是真正的平面顶部居中。
+            MentionNotificationBanner.INSTANCE.render(g,
                 mc.getWindow().getGuiScaledWidth(),
-                mc.getWindow().getGuiScaledHeight());
+                mc.getWindow().getGuiScaledHeight(),
+                true);
+            g.getMatrices().popMatrix();
+            return;
         }
 
         // Spatial 的 3D 面板在 world 层绘制，HUD 在其后；查看器在这里画=不动聊天面板的平面覆盖层。
@@ -121,12 +124,12 @@ public class ChatBubbleHudOverlay {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options == null) return;
         if (mc.gui.screen() instanceof ChatBubbleScreen screen) {
-            // Spatial 模式已把横幅画进屏幕纹理；查看器由 HUD 层在 3D 平面之后绘制。
-            if (screen.isSpatialRendering()) return;
-            // 只画 @ 横幅：音乐横幅已由 HUD 层画在面板下方，这里再画一遍就会浮到面板之上
+            // Spatial 已在 HUD 层画过（在 3D 平面之后）；普通模式才走屏内叠层。
+            if (screen.isSpatialRendering() || com.niuqu.chatbubble.compat.SpatialGuiCompat.isSpatialScreen(screen)) return;
             MentionNotificationBanner.INSTANCE.render(g,
                 mc.getWindow().getGuiScaledWidth(),
-                mc.getWindow().getGuiScaledHeight(), false);
+                mc.getWindow().getGuiScaledHeight(),
+                true);
         }
     }
 
