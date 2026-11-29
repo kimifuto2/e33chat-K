@@ -28,6 +28,7 @@
 - Paper：缺少 `groups` 数组、空白文件、坏成员项、坏 `pendingInvites` 结构、重复群/重复邀请/无效 creator 一律标记 damaged 并进入只读；`createdAt/ownerLastSeen/expiresAt` 严格校验，坏时间戳/超远未来值不再静默回退；缺少 ownerLastSeen 的旧群按迁移时刻处理，不会按 createdAt 立即解散。
 - 只读或保存失败时，Fabric/Paper 的创建/改名/邀请/接受/踢人/退出/解散/转让/管理员删群等变更会拒绝或回滚（含 pending 邀请），不再向客户端广播“成功”；建群冷却表在创建时清理过期项。
 - Paper 邀请改为“先登记 pending 并保存成功，再发送邀请事件”；拒绝/过期/满员/接受失败都会恢复 pending 与 expiresAt。
+- Paper 建群把群与 pending 邀请合并为一次写盘，失败整群回滚；登录补发清理邀请时快照并在保存失败时恢复 pending/expiresAt。
 - 加载时重复成员 UUID 标记只读，保留第一条成员记录，避免静默覆盖名字。
 - Paper：pending 邀请落盘 `expiresAt`；加载/登录补发时清理过期邀请，重启不再重置 TTL；旧 UUID 字符串格式一次性迁移。
 - Fabric：停服改为先保存再清空，确保 ownerLastSeen 落盘；坏群项/坏成员项/无效 creator/坏时间戳标记只读；只读状态跳过自动解散。

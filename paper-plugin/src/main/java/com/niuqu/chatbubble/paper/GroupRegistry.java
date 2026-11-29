@@ -565,22 +565,18 @@ final class GroupRegistry {
         createCooldown.put(creator.getUniqueId(), now);
         g.members.put(creator.getUniqueId(), creator.getName());
         groups.put(id, g);
+        LinkedHashSet<UUID> savedPending = snapshotPending(g.id());
+        Map<UUID, Long> savedExpiry = snapshotInviteExpiry(g.id());
+        List<UUID> sent = deliverInvites(g, creator, payload.members());
+        // 群与 pending 邀请必须一次写盘；失败则整个建群回滚，避免出现“群已落盘但没同步”的半成功。
         if (!save("create")) {
             groups.remove(id);
             createCooldown.remove(creator.getUniqueId());
+            restorePending(g.id(), savedPending, savedExpiry);
             creator.sendMessage("Group data could not be saved; creation aborted.");
             return;
         }
         log("create | creator=" + creator.getName() + " | " + g);
-
-        LinkedHashSet<UUID> savedPending = snapshotPending(g.id());
-        Map<UUID, Long> savedExpiry = snapshotInviteExpiry(g.id());
-        List<UUID> sent = deliverInvites(g, creator, payload.members());
-        if (!sent.isEmpty() && !save("invite")) {
-            restorePending(g.id(), savedPending, savedExpiry);
-            creator.sendMessage("Group data could not be saved; invite state was not committed.");
-            return;
-        }
         log("create | invites prepared=" + sent.size() + " | " + g);
         notifyPreparedInvites(g, creator, sent);
         broadcastSync(g);
@@ -1067,6 +1063,14 @@ final class GroupRegistry {
         int replayed = 0;
         boolean cleaned = false;
         long now = System.currentTimeMillis();
+        Map<UUID, LinkedHashSet<UUID>> savedPending = new LinkedHashMap<>();
+        for (Map.Entry<UUID, LinkedHashSet<UUID>> entry : pendingInvites.entrySet()) {
+            savedPending.put(entry.getKey(), new LinkedHashSet<>(entry.getValue()));
+        }
+        Map<UUID, Map<UUID, Long>> savedExpiry = new LinkedHashMap<>();
+        for (Map.Entry<UUID, Map<UUID, Long>> entry : pendingInviteAt.entrySet()) {
+            savedExpiry.put(entry.getKey(), new LinkedHashMap<>(entry.getValue()));
+        }
         for (Map.Entry<UUID, LinkedHashSet<UUID>> entry : pendingInvites.entrySet()) {
             if (!entry.getValue().contains(me)) {
                 continue;
@@ -1092,7 +1096,13 @@ final class GroupRegistry {
             replayed++;
         }
         if (cleaned) {
-            save("join_cleanup");
+            if (!save("join_cleanup")) {
+                pendingInvites.clear();
+                pendingInvites.putAll(savedPending);
+                pendingInviteAt.clear();
+                pendingInviteAt.putAll(savedExpiry);
+                player.sendMessage("Group data could not be saved; pending invite cleanup was not committed.");
+            }
         }
         if (replayed > 0) {
             log("invite replayed | player=" + player.getName() + " | invites=" + replayed);
