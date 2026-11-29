@@ -773,6 +773,10 @@ final class GroupRegistry {
     }
 
     static synchronized int cleanupInactive(long now) {
+        if (persistenceReadOnly) {
+            log("warn | skip automatic cleanup, group store is read-only");
+            return 0;
+        }
         List<Group> removed = new ArrayList<>();
         for (Group g : new ArrayList<>(groups.values())) {
             if (g.creator() == null) { log("warn | skip cleanup invalid creator | " + g.id()); continue; }

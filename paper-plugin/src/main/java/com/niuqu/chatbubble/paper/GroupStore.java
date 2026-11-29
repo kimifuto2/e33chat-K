@@ -212,10 +212,20 @@ final class GroupStore {
         }
         String name = asString(map.get("name"));
         UUID creator = parseUuid(asString(map.get("creator")));   // "" / 缺失 / 非法 → null（未知）
-        long createdAt = parseLong(map.get("createdAt"), System.currentTimeMillis());
-        long ownerLastSeen = parseLong(map.get("ownerLastSeen"), createdAt);
+        Object createdObj = map.get("createdAt");
+        Object ownerObj = map.get("ownerLastSeen");
+        Long createdParsed = parseTimestamp(createdObj);
+        Long ownerParsed = parseTimestamp(ownerObj);
+        long createdAt = createdParsed != null ? createdParsed : System.currentTimeMillis();
+        long ownerLastSeen = ownerParsed != null ? ownerParsed : createdAt;
         GroupRegistry.Group group = new GroupRegistry.Group(id, name, creator, createdAt, ownerLastSeen);
         boolean damaged = creator == null;
+        if ((createdObj != null && createdParsed == null) || (ownerObj != null && ownerParsed == null)) {
+            damaged = true;
+        }
+        if (createdParsed != null && ownerParsed != null && ownerParsed < createdParsed) {
+            damaged = true;
+        }
         List<Object> members = asList(map.get("members"));
         if (members == null) {
             damaged = true;
@@ -246,6 +256,7 @@ final class GroupStore {
 
     /** {@code pendingInvites}：Paper 的额外字段；缺失是合法的（旧 Fabric 文件），结构坏掉则进入只读保护。 */
     private static void readPending(Object value, boolean present, Snapshot snap) {
+        long now = System.currentTimeMillis();
         // 字段缺失是合法的（旧 Fabric 文件没有 pendingInvites）；存在但类型错误（含显式 null）才是损坏。
         if (!present) {
             return;
@@ -282,9 +293,15 @@ final class GroupStore {
                 long expiresAt = 0L;
                 if (playerItem instanceof Map<?, ?> playerMap) {
                     playerId = parseUuid(asString(playerMap.get("uuid")));
-                    expiresAt = parseLong(playerMap.get("expiresAt"), 0L);
+                    Long parsedExpiry = parseExpiry(playerMap.get("expiresAt"), now);
+                    if (parsedExpiry == null) {
+                        // 新对象格式必须带合法的正 expiresAt；缺失/坏值不能当成旧格式续期。
+                        snap.damaged = true;
+                        continue;
+                    }
+                    expiresAt = parsedExpiry;
                 } else if (playerItem instanceof String playerText) {
-                    // 旧格式：players: ["uuid", ...]；加载时补一次 TTL 并迁移为对象。
+                    // 旧格式：players: ["uuid", ...]；expiresAt=0 表示待迁移。
                     playerId = parseUuid(playerText);
                 }
                 if (playerId == null) {
@@ -301,12 +318,22 @@ final class GroupStore {
         }
     }
 
-    private static long parseLong(Object value, long fallback) {
-        if (value instanceof Number n) return n.longValue();
+    /** 邀请到期时间：必须是正数，且不能远超当前时间（10 分钟 TTL + 一天时钟容差）。 */
+    private static Long parseExpiry(Object value, long now) {
+        Long parsed = parseTimestamp(value);
+        if (parsed == null) return null;
+        long max = now + 24L * 60 * 60 * 1000;
+        return parsed <= max ? parsed : null;
+    }
+
+    /** 缺失返回 null；存在但非数字/非正数返回 null，供调用方标记损坏。 */
+    private static Long parseTimestamp(Object value) {
+        if (value == null) return null;
         try {
-            return value == null ? fallback : Long.parseLong(String.valueOf(value));
+            long parsed = value instanceof Number n ? n.longValue() : Long.parseLong(String.valueOf(value).trim());
+            return parsed > 0L ? parsed : null;
         } catch (Throwable t) {
-            return fallback;
+            return null;
         }
     }
 

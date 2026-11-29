@@ -208,9 +208,24 @@ public final class GroupRegistry {
                         creator = UUID.fromString(String.valueOf(m.get("creator")));
                     } catch (Throwable ignored) {
                     }
-                    boolean missingTimestamp = m.get("createdAt") == null || m.get("ownerLastSeen") == null;
-                    long createdAt = readLong(m.get("createdAt"), System.currentTimeMillis());
-                    long ownerLastSeen = readLong(m.get("ownerLastSeen"), createdAt);
+                    Object createdObj = m.get("createdAt");
+                    Object ownerObj = m.get("ownerLastSeen");
+                    boolean missingTimestamp = createdObj == null || ownerObj == null;
+                    Long createdParsed = parseTimestamp(createdObj);
+                    Long ownerParsed = parseTimestamp(ownerObj);
+                    long createdAt = createdParsed != null ? createdParsed : System.currentTimeMillis();
+                    long ownerLastSeen = ownerParsed != null ? ownerParsed : createdAt;
+                    if ((createdObj != null && createdParsed == null)
+                        || (ownerObj != null && ownerParsed == null)) {
+                        log("warn | invalid timestamp | id=" + m.get("id")
+                            + " | createdAt=" + createdObj + " | ownerLastSeen=" + ownerObj);
+                        persistenceReadOnly = true;
+                    }
+                    if (createdParsed != null && ownerParsed != null && ownerParsed < createdParsed) {
+                        log("warn | ownerLastSeen before createdAt | id=" + m.get("id")
+                            + " | createdAt=" + createdParsed + " | ownerLastSeen=" + ownerParsed);
+                        persistenceReadOnly = true;
+                    }
                     if (missingTimestamp) migrated = true;
                     Group g = new Group(id, name, creator, createdAt, ownerLastSeen);
                     Object memObj = m.get("members");
@@ -267,12 +282,14 @@ public final class GroupRegistry {
         }
     }
 
-    private static long readLong(Object value, long fallback) {
-        if (value instanceof Number n) return n.longValue();
+    /** 缺失返回 null；存在但非数字/非正数也返回 null，由调用方标记只看读保护。 */
+    private static Long parseTimestamp(Object value) {
+        if (value == null) return null;
         try {
-            return value == null ? fallback : Long.parseLong(String.valueOf(value));
+            long parsed = value instanceof Number n ? n.longValue() : Long.parseLong(String.valueOf(value).trim());
+            return parsed > 0L ? parsed : null;
         } catch (Throwable t) {
-            return fallback;
+            return null;
         }
     }
 
@@ -727,6 +744,10 @@ public final class GroupRegistry {
     }
 
     public static synchronized int cleanupInactive(MinecraftServer server, long now) {
+        if (persistenceReadOnly) {
+            log("warn | skip automatic cleanup, group store is read-only");
+            return 0;
+        }
         List<Group> removed = new ArrayList<>();
         for (Group g : new ArrayList<>(groups.values())) {
             if (g.creator == null) {
