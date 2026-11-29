@@ -11,10 +11,12 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -41,10 +43,15 @@ import java.util.UUID;
  *     }
  *   ],
  *   "pendingInvites": [                 // Paper 的**额外**字段（Fabric 没有，见下）
- *     { "group": "&lt;群 UUID&gt;", "players": [ "&lt;被邀请者 UUID&gt;" ] }
+ *     { "group": "&lt;群 UUID&gt;", "players": [
+ *       { "uuid": "&lt;被邀请者 UUID&gt;", "expiresAt": 1700000000000 }   // epoch ms
+ *     ] }
  *   ]
  * }
  * </pre>
+ *
+ * <p>旧版 {@code players} 是 UUID 字符串数组；读取时接受该格式（expiresAt 视为 0），
+ * 由 {@link GroupRegistry} 在加载时补一次 TTL 并迁移为对象格式。
  *
  * <p><b>兼容性</b>：Fabric 的读取器只看根上的 {@code groups}，不认识的多余键会被忽略，
  * 所以 {@code pendingInvites} 不会破坏 Fabric 的解析；反过来 Fabric 保存时会把
@@ -79,7 +86,7 @@ final class GroupStore {
     /** 原子写用的临时文件后缀（必须与目标文件同目录，否则 rename 可能跨卷）。 */
     static final String TEMP_SUFFIX = ".tmp";
     /** 文件格式版本 —— Fabric 写 {@code "version": 1}；读取时不拒绝更高版本（向后兼容）。 */
-    static final int VERSION = 1;
+    static final int VERSION = 2;
 
     /**
      * 读文件的大小上限。理论上限 = 4096 群 × 64 人 × 约 60 字节 ≈ 250 KB，
@@ -90,6 +97,8 @@ final class GroupStore {
     private static final int MAX_GROUPS = 4096;
     /** JSON 嵌套深度上限（坏文件防栈溢出）。 */
     private static final int MAX_DEPTH = 32;
+    /** 允许的服务器时钟偏差；超过该未来上限的群时间戳按损坏处理。 */
+    private static final long MAX_TIMESTAMP_FUTURE_MS = 24L * 60 * 60 * 1000;
 
     private final Path file;
 
@@ -108,6 +117,11 @@ final class GroupStore {
     static final class Snapshot {
         final List<GroupRegistry.Group> groups = new ArrayList<>();
         final Map<UUID, LinkedHashSet<UUID>> pending = new LinkedHashMap<>();
+        /** groupId → target UUID → 到期时间（epoch ms）；旧文件的字符串 UUID 以 0 表示“待迁移”。 */
+        final Map<UUID, Map<UUID, Long>> pendingExpiry = new LinkedHashMap<>();
+        boolean overLimit;
+        boolean migrated;
+        boolean damaged;
     }
 
     // ================================================================ 读
@@ -134,6 +148,8 @@ final class GroupStore {
             text = text.substring(1);
         }
         if (text.isBlank()) {
+            // 文件存在但为空：不能当作新建空存储，否则停服保存会覆盖原文件。
+            snap.damaged = true;
             return snap;
         }
         Object root;
@@ -147,84 +163,208 @@ final class GroupStore {
             throw new IOException("group store root is not a JSON object: " + file);
         }
         List<Object> groupList = asList(rootMap.get("groups"));
-        if (groupList != null) {
-            for (Object item : groupList) {
-                if (snap.groups.size() >= MAX_GROUPS) {
-                    break;
-                }
-                GroupRegistry.Group group = readGroup(asMap(item));
-                if (group != null) {
-                    snap.groups.add(group);
+        if (groupList == null) {
+            // 合法 JSON 但缺 groups / groups 不是数组：必须只读，不能当成空群库。
+            snap.damaged = true;
+            return snap;
+        }
+        Set<UUID> seenGroups = new HashSet<>();
+        for (Object item : groupList) {
+            Map<String, Object> groupMap = asMap(item);
+            if (groupMap != null && (groupMap.get("createdAt") == null
+                || groupMap.get("ownerLastSeen") == null)) {
+                snap.migrated = true;
+            }
+            GroupRead read = readGroup(groupMap);
+            if (read.group != null) {
+                if (!seenGroups.add(read.group.id())) {
+                    // 重复群 ID：保留第一条，后续记录不再覆盖，原文件进入只读。
+                    snap.damaged = true;
+                } else {
+                    snap.groups.add(read.group);
                 }
             }
+            if (read.damaged) {
+                snap.damaged = true;
+            }
         }
-        readPending(rootMap.get("pendingInvites"), snap);
+        if (snap.groups.size() > MAX_GROUPS) {
+            snap.overLimit = true;
+        }
+        readPending(rootMap.get("pendingInvites"), rootMap.containsKey("pendingInvites"), snap);
         return snap;
     }
 
-    /** 单个群：任何一处坏掉返回 null（= 丢掉这个群，与 Fabric 的 per-group try/catch 同义）。 */
-    private static GroupRegistry.Group readGroup(Map<String, Object> map) {
+    /** 单个群的解析结果：group=null 表示该群不可用，damaged 表示文件里有需要只读保护的数据。 */
+    private static final class GroupRead {
+        final GroupRegistry.Group group;
+        final boolean damaged;
+
+        GroupRead(GroupRegistry.Group group, boolean damaged) {
+            this.group = group;
+            this.damaged = damaged;
+        }
+    }
+
+    /**
+     * 单个群：任何一处坏掉都返回 {@code group=null} 或 {@code damaged=true}。
+     *
+     * <p>不能再像旧实现那样“跳过坏成员继续加载”：之后的全量保存会把这些成员从原文件抹掉。
+     * 因此成员项非对象、UUID 非法、超过人数上限，都必须进入只读保护。
+     */
+    private static GroupRead readGroup(Map<String, Object> map) {
         if (map == null) {
-            return null;
+            return new GroupRead(null, true);
         }
         UUID id = parseUuid(asString(map.get("id")));
         if (id == null) {
-            return null;
+            return new GroupRead(null, true);
         }
         String name = asString(map.get("name"));
         UUID creator = parseUuid(asString(map.get("creator")));   // "" / 缺失 / 非法 → null（未知）
-        GroupRegistry.Group group = new GroupRegistry.Group(id, name, creator);
+        Object createdObj = map.get("createdAt");
+        Object ownerObj = map.get("ownerLastSeen");
+        Long createdParsed = parseTimestamp(createdObj);
+        Long ownerParsed = parseTimestamp(ownerObj);
+        long nowMs = System.currentTimeMillis();
+        long maxFuture = nowMs + MAX_TIMESTAMP_FUTURE_MS;
+        long createdAt = createdParsed != null ? createdParsed : nowMs;
+        // 旧格式没有最后登录时间：用迁移时刻，不能拿 createdAt 推断（否则老群会被立即解散）。
+        long ownerLastSeen = ownerParsed != null ? ownerParsed : nowMs;
+        GroupRegistry.Group group = new GroupRegistry.Group(id, name, creator, createdAt, ownerLastSeen);
+        boolean damaged = creator == null;
+        if ((createdObj != null && createdParsed == null) || (ownerObj != null && ownerParsed == null)) {
+            damaged = true;
+        }
+        if ((createdParsed != null && createdParsed > maxFuture)
+            || (ownerParsed != null && ownerParsed > maxFuture)) {
+            damaged = true;
+        }
+        if (createdParsed != null && ownerParsed != null && ownerParsed < createdParsed) {
+            damaged = true;
+        }
         List<Object> members = asList(map.get("members"));
-        if (members != null) {
+        if (members == null) {
+            damaged = true;
+        } else {
             for (Object memberItem : members) {
                 if (group.size() >= GroupRegistry.MAX_MEMBERS) {
+                    damaged = true;
                     break;
                 }
                 Map<String, Object> member = asMap(memberItem);
                 if (member == null) {
+                    damaged = true;
                     continue;
                 }
                 UUID memberId = parseUuid(asString(member.get("uuid")));
                 if (memberId == null) {
+                    damaged = true;
+                    continue;
+                }
+                if (group.hasMember(memberId)) {
+                    // 重复成员 UUID：保留第一条，后续记录不再覆盖名字，原文件进入只读。
+                    damaged = true;
                     continue;
                 }
                 group.putMember(memberId, asString(member.get("name")));
             }
         }
-        return group.size() == 0 ? null : group;   // 空群不加载（与 Fabric 一致）
+        if (group.size() == 0) {
+            damaged = true;
+        }
+        return new GroupRead(group.size() == 0 ? null : group, damaged);
     }
 
-    /** {@code pendingInvites}：Paper 的额外字段；缺失/坏掉只是没有 pending，不影响群本身。 */
-    private static void readPending(Object value, Snapshot snap) {
-        List<Object> list = asList(value);
-        if (list == null) {
+    /** {@code pendingInvites}：Paper 的额外字段；缺失是合法的（旧 Fabric 文件），结构坏掉则进入只读保护。 */
+    private static void readPending(Object value, boolean present, Snapshot snap) {
+        long now = System.currentTimeMillis();
+        // 字段缺失是合法的（旧 Fabric 文件没有 pendingInvites）；存在但类型错误（含显式 null）才是损坏。
+        if (!present) {
             return;
         }
+        List<Object> list = asList(value);
+        if (list == null) {
+            snap.damaged = true;
+            return;
+        }
+        Set<UUID> seenPendingGroups = new HashSet<>();
         for (Object item : list) {
             Map<String, Object> map = asMap(item);
             if (map == null) {
+                snap.damaged = true;
                 continue;
             }
             UUID groupId = parseUuid(asString(map.get("group")));
             if (groupId == null) {
+                snap.damaged = true;
+                continue;
+            }
+            if (!seenPendingGroups.add(groupId) || snap.pending.containsKey(groupId)) {
+                snap.damaged = true;
                 continue;
             }
             LinkedHashSet<UUID> players = new LinkedHashSet<>();
+            Map<UUID, Long> expiry = new LinkedHashMap<>();
             List<Object> playerList = asList(map.get("players"));
-            if (playerList != null) {
-                for (Object playerItem : playerList) {
-                    if (players.size() >= GroupRegistry.MAX_MEMBERS) {
-                        break;
-                    }
-                    UUID playerId = parseUuid(asString(playerItem));
-                    if (playerId != null) {
-                        players.add(playerId);
-                    }
+            if (playerList == null) {
+                snap.damaged = true;
+                continue;
+            }
+            for (Object playerItem : playerList) {
+                if (players.size() >= GroupRegistry.MAX_MEMBERS) {
+                    snap.damaged = true;
+                    break;
                 }
+                UUID playerId = null;
+                long expiresAt = 0L;
+                if (playerItem instanceof Map<?, ?> playerMap) {
+                    playerId = parseUuid(asString(playerMap.get("uuid")));
+                    Long parsedExpiry = parseExpiry(playerMap.get("expiresAt"), now);
+                    if (parsedExpiry == null) {
+                        // 新对象格式必须带合法的正 expiresAt；缺失/坏值不能当成旧格式续期。
+                        snap.damaged = true;
+                        continue;
+                    }
+                    expiresAt = parsedExpiry;
+                } else if (playerItem instanceof String playerText) {
+                    // 旧格式：players: ["uuid", ...]；expiresAt=0 表示待迁移。
+                    playerId = parseUuid(playerText);
+                }
+                if (playerId == null) {
+                    snap.damaged = true;
+                    continue;
+                }
+                if (!players.add(playerId)) {
+                    // 同一邀请记录里重复玩家：保留第一条到期时间，并标记只读。
+                    snap.damaged = true;
+                    continue;
+                }
+                expiry.put(playerId, expiresAt);
             }
             if (!players.isEmpty()) {
                 snap.pending.put(groupId, players);
+                snap.pendingExpiry.put(groupId, expiry);
             }
+        }
+    }
+
+    /** 邀请到期时间：必须是正数，且不能远超当前时间（10 分钟 TTL + 一天时钟容差）。 */
+    private static Long parseExpiry(Object value, long now) {
+        Long parsed = parseTimestamp(value);
+        if (parsed == null) return null;
+        long max = now + 24L * 60 * 60 * 1000;
+        return parsed <= max ? parsed : null;
+    }
+
+    /** 缺失返回 null；存在但非数字/非正数返回 null，供调用方标记损坏。 */
+    private static Long parseTimestamp(Object value) {
+        if (value == null) return null;
+        try {
+            long parsed = value instanceof Number n ? n.longValue() : Long.parseLong(String.valueOf(value).trim());
+            return parsed > 0L ? parsed : null;
+        } catch (Throwable t) {
+            return null;
         }
     }
 
@@ -236,8 +376,8 @@ final class GroupStore {
      * @return 实际写出的字节数（日志用）
      * @throws IOException 写临时文件/替换失败（调用方只记日志）
      */
-    int write(Collection<GroupRegistry.Group> groups, Map<UUID, LinkedHashSet<UUID>> pending)
-        throws IOException {
+    int write(Collection<GroupRegistry.Group> groups, Map<UUID, LinkedHashSet<UUID>> pending,
+              Map<UUID, Map<UUID, Long>> pendingExpiry) throws IOException {
         StringBuilder out = new StringBuilder(512);
         out.append("{\n");
         out.append("  \"version\": ").append(VERSION).append(",\n");
@@ -245,9 +385,12 @@ final class GroupStore {
         appendGroups(out, groups);
         out.append(",\n");
         out.append("  \"pendingInvites\": ");
-        appendPending(out, pending);
+        appendPending(out, pending, pendingExpiry);
         out.append("\n}\n");
         byte[] bytes = out.toString().getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > MAX_FILE_BYTES) {
+            throw new IOException("serialized group store too large: " + bytes.length);
+        }
         writeAtomic(bytes);
         return bytes.length;
     }
@@ -278,6 +421,8 @@ final class GroupStore {
             out.append("      \"creator\": ");
             appendString(out, group.creator() == null ? "" : group.creator().toString());
             out.append(",\n");
+            out.append("      \"createdAt\": ").append(group.createdAt()).append(",\n");
+            out.append("      \"ownerLastSeen\": ").append(group.ownerLastSeen()).append(",\n");
             out.append("      \"members\": ");
             appendMembers(out, group.memberList());
             out.append("\n    }");
@@ -307,7 +452,8 @@ final class GroupStore {
         out.append("\n      ]");
     }
 
-    private static void appendPending(StringBuilder out, Map<UUID, LinkedHashSet<UUID>> pending) {
+    private static void appendPending(StringBuilder out, Map<UUID, LinkedHashSet<UUID>> pending,
+                                       Map<UUID, Map<UUID, Long>> pendingExpiry) {
         List<Map.Entry<UUID, LinkedHashSet<UUID>>> entries = new ArrayList<>();
         if (pending != null) {
             for (Map.Entry<UUID, LinkedHashSet<UUID>> entry : pending.entrySet()) {
@@ -340,8 +486,14 @@ final class GroupStore {
                     out.append(",\n");
                 }
                 firstPlayer = false;
-                out.append("        ");
+                Map<UUID, Long> expiryMap = pendingExpiry == null
+                    ? null : pendingExpiry.get(entry.getKey());
+                Long stored = expiryMap == null ? null : expiryMap.get(player);
+                long expiresAt = stored == null || stored <= 0L
+                    ? System.currentTimeMillis() + GroupRegistry.PENDING_INVITE_TTL_MS : stored;
+                out.append("        { \"uuid\": ");
                 appendString(out, player.toString());
+                out.append(", \"expiresAt\": ").append(expiresAt).append(" }");
             }
             out.append("\n      ]\n");
             out.append("    }");

@@ -41,6 +41,7 @@ final class E33Channels {
     static final String GROUP_MESSAGE = "e33chat:group_message";
     static final String GROUP_INVITE = "e33chat:group_invite";
     static final String GROUP_INVITE_RESPOND = "e33chat:group_invite_respond";
+    static final String GROUP_TRANSFER = "e33chat:group_transfer";
     static final String GROUP_KICK = "e33chat:group_kick";
     static final String GROUP_LEAVE = "e33chat:group_leave";
     static final String GROUP_RENAME = "e33chat:group_rename";
@@ -66,15 +67,18 @@ final class E33Channels {
     static final String PLAYER_ACTION = "e33chat:player_action";
     static final String PLAYER_ACTION_RELAY = "e33chat:player_action_relay";
 
-    /** P3：图片消息（C2S）与转发（S2C，必须与客户端 ImageMessageRelayPayload 一致）。 */
+    // ---------------------------------------------------------------- P3 图片消息（1 进 1 出）
+
+    /** C2S：客户端发图片消息，插件转发给范围内玩家。 */
     static final String IMAGE_MESSAGE = "e33chat:image_message";
+    /** S2C：服务端转发的图片消息（必须与客户端 ImageMessageRelayPayload 的 ID 一致）。 */
     static final String IMAGE_MESSAGE_RELAY = "e33chat:image_message_relay";
 
     /** 需要 {@code registerIncomingPluginChannel} 的全部通道（C2S）。 */
     static final List<String> INCOMING = List.of(
         QUOTE_SYNC,
         GROUP_CREATE, GROUP_MESSAGE, GROUP_INVITE, GROUP_INVITE_RESPOND,
-        GROUP_KICK, GROUP_LEAVE, GROUP_RENAME, GROUP_DISBAND,
+        GROUP_TRANSFER, GROUP_KICK, GROUP_LEAVE, GROUP_RENAME, GROUP_DISBAND,
         PLAYER_ACTION, IMAGE_MESSAGE);
 
     /** 需要 {@code registerOutgoingPluginChannel} 的全部通道（S2C）。 */
