@@ -31,7 +31,6 @@ import com.niuqu.chatbubble.store.GroupStore;
 import com.niuqu.chatbubble.ui.EmoteStore;
 import com.niuqu.chatbubble.ui.ImageMessageComposer;
 import com.niuqu.chatbubble.ui.ImageViewerOverlay;
-import com.niuqu.chatbubble.ui.ImageViewerScreen;
 import com.niuqu.chatbubble.image.BracketCodec;
 import com.niuqu.chatbubble.image.ImageBatchUploader;
 import com.niuqu.chatbubble.image.ImageMessageClient;
@@ -238,6 +237,8 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     private static boolean sidebarStateInitialized;
     /** 一旦确认处于 Spatial GUI 3D 模式就缓存，避免每帧走反射。 */
     private boolean spatialModeCached;
+    /** 本次查看器是否应作为屏幕外的平面覆盖层绘制。 */
+    private boolean spatialViewerOverlay;
 
     // Popup open animation timestamps (opening only; closing stays instant)
     private long settingsAnimStart, emojiAnimStart, quickAnimStart, searchAnimStart;
@@ -1703,13 +1704,14 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     }
 
     public boolean isImageViewerVisible() {
-        return imageViewer.visible;
+        return spatialViewerOverlay && imageViewer.visible;
     }
 
-    /** 由 afterRender 在 Spatial 平面绘制完成后调用，保持全屏查看器平面显示。 */
+    /** 由 HUD 在 3D 平面之后调用：保持查看器为普通全屏叠层。 */
     public void renderSpatialImageViewer(GuiGraphicsExtractor raw) {
         UiCanvas g = UiCanvas.of(raw);
         imageViewer.render(g, font, rawMouseX(), rawMouseY(), width, height, c());
+        if (!imageViewer.visible) spatialViewerOverlay = false;
     }
 
     /** 供 HUD/屏幕叠层判断：Spatial 捕获本屏时，通知横幅必须画进屏幕纹理。 */
@@ -2036,7 +2038,7 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (imageViewer.visible) {
-            if (isSpatialMode()) return imageViewer.mouseScrolled(rawMouseX(), rawMouseY(), scrollY, width, height);
+            if (spatialViewerOverlay) return imageViewer.mouseScrolled(rawMouseX(), rawMouseY(), scrollY, width, height);
             return imageViewer.mouseScrolled(mouseX, mouseY, scrollY, width, height);
         }
         // 群聊模态层优先：滚轮只滚模态里的成员/玩家列表，不穿透到聊天记录
@@ -2100,7 +2102,7 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
         lastInputDragY = click.y();
         inputDragMoved = false;
         if (imageViewer.visible) {
-            if (isSpatialMode()) return imageViewer.mouseClicked(rawViewerClick(click), doubleClick, width, height);
+            if (spatialViewerOverlay) return imageViewer.mouseClicked(rawViewerClick(click), doubleClick, width, height);
             return imageViewer.mouseClicked(click, doubleClick, width, height);
         }
         double mouseX = click.x();
@@ -2493,8 +2495,8 @@ quickChatInput.setVisible(true);
             ImageHit ih = imageAt(mouseX, mouseY);
             if (ih != null) {
                 if (doubleClick) {
-                    Minecraft mc = Minecraft.getInstance();
-                    mc.gui.setScreen(new ImageViewerScreen(this, ih.url(), ih.emote()));
+                    spatialViewerOverlay = isSpatialMode();
+                    imageViewer.open(ih.url(), false, ih.emote());
                 }
                 return true;
             }
@@ -2637,7 +2639,7 @@ TextSpan hit = (mouseY >= msgTop && mouseY <= msgBottom) ? findSelectionSpanAt(m
         lastInputDragY = click.y();
         inputDragMoved = true;
         if (imageViewer.visible) {
-            if (isSpatialMode()) return imageViewer.mouseDragged(rawViewerClick(click), width, height);
+            if (spatialViewerOverlay) return imageViewer.mouseDragged(rawViewerClick(click), width, height);
             return imageViewer.mouseDragged(click, width, height);
         }
         if (emojiPanel.visible && emojiPanel.isScrollbarDragging()) {
@@ -3416,9 +3418,10 @@ boolean selDrag = textSelection.isDragActive();
         }
 
         // Spatial 模式下查看器作为平面全屏叠层绘制，不能进入 3D 屏幕纹理。
-        if (!(isSpatialMode() && imageViewer.visible)) {
+        if (!(spatialViewerOverlay && imageViewer.visible)) {
             imageViewer.render(g, font, mouseX, mouseY, width, height, c());
         }
+        if (!imageViewer.visible) spatialViewerOverlay = false;
 
         // Spatial GUI captures this screen into a 3D plane. Draw the notification
         // banner inside that texture so it shares the plane's scale/perspective.

@@ -26,8 +26,6 @@ import java.util.List;
 public final class SpatialGuiCompat {
     private static final String SPATIAL_MOD_ID = "spatial_gui";
     private static final String SCREEN_CLASS = ChatBubbleScreen.class.getName();
-    /** 独立全屏查看器不进入 3D；即使 Spatial 开了 allScreens，也强制保持平面。 */
-    private static final String VIEWER_CLASS = "com.niuqu.chatbubble.ui.ImageViewerScreen";
     private static final int MAX_ATTEMPTS = 600;
 
     private static boolean done;
@@ -68,13 +66,7 @@ public final class SpatialGuiCompat {
             List<String> seen = asMutableList(seenField.get(guiConfig));
 
             boolean changed = false;
-            if (!disabled.contains(VIEWER_CLASS)) {
-                disabled.add(VIEWER_CLASS);
-                disabledField.set(guiConfig, disabled);
-                changed = true;
-            }
             if (disabled.contains(SCREEN_CLASS)) {
-                if (changed) saveConfig(guiConfig);
                 done = true;
                 LogUtils.getLogger().info("[e33chat] Spatial GUI: chat screen is explicitly disabled; leaving it flat");
                 return;
@@ -91,7 +83,18 @@ public final class SpatialGuiCompat {
                 changed = true;
             }
 
-            if (changed) saveConfig(guiConfig);
+            if (changed) {
+                Class<?> configHandler = Class.forName("org.tastytrash.spatialGUI.config.SpatialGUIConfig");
+                Object handler = configHandler.getField("HANDLER").get(null);
+                Method save;
+                try {
+                    save = Class.forName("dev.isxander.yacl3.config.v2.api.ConfigClassHandler")
+                        .getMethod("save");
+                } catch (Throwable ignored) {
+                    save = handler.getClass().getMethod("save");
+                }
+                save.invoke(handler);
+            }
             done = true;
             LogUtils.getLogger().info("[e33chat] Spatial GUI: chat screen registered for 3D rendering"
                 + (changed ? "" : " (already enabled)"));
@@ -106,19 +109,6 @@ public final class SpatialGuiCompat {
         }
     }
 
-
-    private static void saveConfig(Object guiConfig) throws Exception {
-        Class<?> configHandler = Class.forName("org.tastytrash.spatialGUI.config.SpatialGUIConfig");
-        Object handler = configHandler.getField("HANDLER").get(null);
-        Method save;
-        try {
-            save = Class.forName("dev.isxander.yacl3.config.v2.api.ConfigClassHandler")
-                .getMethod("save");
-        } catch (Throwable ignored) {
-            save = handler.getClass().getMethod("save");
-        }
-        save.invoke(handler);
-    }
 
     /** Whether Spatial GUI is currently rendering this exact E33Chat screen in 3D. */
     public static boolean isSpatialScreen(Object screen) {
