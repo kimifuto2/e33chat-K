@@ -88,7 +88,7 @@ public final class GroupRegistry {
     public static final long OWNER_INACTIVE_MS = 60L * 24 * 60 * 60 * 1000;
     /** 允许的服务器时钟偏差；超过该未来上限的群时间戳按损坏处理。 */
     private static final long MAX_TIMESTAMP_FUTURE_MS = 24L * 60 * 60 * 1000;
-    /** 在线群主心跳落盘间隔（异常崩溃时最多丢 5 分钟的活跃时间）。 */
+    /** 在线群主心跳落盘间隔（异常崩溃时最多丢约 5 分钟的活跃时间）。 */
     private static final long OWNER_HEARTBEAT_SAVE_MS = 5L * 60 * 1000;
     public static final long PENDING_INVITE_TTL_MS = 10L * 60 * 1000;
     private static final long MAX_FILE_BYTES = 4L * 1024 * 1024;
