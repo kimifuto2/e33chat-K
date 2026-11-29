@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Local emote pack: images in &lt;gameDir&gt;/E33Chat/emotes/ (png/jpg/gif).
@@ -27,6 +28,7 @@ import java.util.Map;
  */
 public final class EmoteStore {
     private static final Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
+    private static final AtomicLong SAVE_SEQ = new AtomicLong();
     /** 不再限制数量：文件夹里的全部表情都显示（滚动区承载）。 */
     public static final int EMOTE_MAX = Integer.MAX_VALUE;
     private static final List<File> emotes = new ArrayList<>();
@@ -178,7 +180,8 @@ public final class EmoteStore {
                     ensureDir();
                     if (d.isDirectory()) {
                         String ext = detectExtension(body);
-                        File dest = new File(d, "saved_" + System.currentTimeMillis() + ext);
+                        File dest = new File(d, "saved_" + System.currentTimeMillis() + "_"
+                            + SAVE_SEQ.incrementAndGet() + ext);
                         Files.write(dest.toPath(), body);
                         ok = true;
                         LOGGER.info("[e33chat] emote saved -> {} ({} bytes)", dest.getName(), body.length);

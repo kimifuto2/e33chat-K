@@ -9,6 +9,7 @@ import java.awt.Desktop;
 import java.io.File;
 import java.nio.file.Files;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 实例根目录下的固定图片保存夹：<gameDir>/E33Chat/images。
@@ -16,6 +17,7 @@ import java.time.Duration;
  */
 public final class ImageFolderStore {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final AtomicLong SAVE_SEQ = new AtomicLong();
 
     private ImageFolderStore() {}
 
@@ -77,7 +79,8 @@ public final class ImageFolderStore {
         try {
             File d = dir();
             if (!d.isDirectory() && !d.mkdirs()) return false;
-            File dest = new File(d, "image_" + System.currentTimeMillis() + extension(bytes));
+            File dest = new File(d, "image_" + System.currentTimeMillis() + "_"
+                + SAVE_SEQ.incrementAndGet() + extension(bytes));
             Files.write(dest.toPath(), bytes);
             LOGGER.info("[e33chat] image saved -> {} ({} bytes)", dest.getName(), bytes.length);
             return true;
