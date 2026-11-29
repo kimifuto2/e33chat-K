@@ -2949,7 +2949,7 @@ boolean selDrag = textSelection.isDragActive();
                     else uploadToastTicks = 60;
                 });
             }
-            return;
+            // 继续处理同一消息里的其余图片/表情；不能在第一张后 return。
         }
     }
 
@@ -2962,7 +2962,6 @@ boolean selDrag = textSelection.isDragActive();
                 if (ok) saveToastTicks = 30;
                 else uploadToastTicks = 60;
             });
-            return;
         }
     }
 
