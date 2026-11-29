@@ -3,6 +3,7 @@ package com.niuqu.chatbubble.compat;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.logging.LogUtils;
 import com.niuqu.chatbubble.image.ImageLoader;
+import com.niuqu.chatbubble.image.ImageUrlPolicy;
 import com.niuqu.chatbubble.image.RasterImageDecoder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -10,9 +11,6 @@ import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 
-import java.net.URI;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -65,6 +63,8 @@ public final class CoverTextureCache {
     /** 失败后的重试冷却。 */
     private static final long RETRY_MS = 120_000L;
     private static final String USER_AGENT = "Mozilla/5.0";
+    private static final java.util.concurrent.atomic.AtomicLong COVER_TEXTURE_SEQ =
+        new java.util.concurrent.atomic.AtomicLong();
 
     /** 已注册到 TextureManager 的封面（**只在渲染线程读写**）。 */
     private static final LinkedHashMap<String, Cover> READY = new LinkedHashMap<>(CAP, 0.75f, true);
@@ -94,7 +94,7 @@ public final class CoverTextureCache {
      */
     public static Identifier get(String coverUrl) {
         if (coverUrl == null || coverUrl.isBlank()) return null;
-        String key = keyOf(coverUrl);
+        String key = coverUrl;
         synchronized (READY) {
             Cover hit = READY.get(key);
             if (hit != null) return hit.id();
@@ -131,7 +131,7 @@ public final class CoverTextureCache {
     private static Identifier register(String key, NativeImage image) {
         try {
             TextureManager tm = Minecraft.getInstance().getTextureManager();
-            Identifier id = Identifier.fromNamespaceAndPath("e33chat", "cover/" + key);
+            Identifier id = Identifier.fromNamespaceAndPath("e33chat", "cover/" + COVER_TEXTURE_SEQ.incrementAndGet());
             // 同 URL 重新注册（被逐出后又下回来）时先把旧的关掉，避免泄漏 GpuTexture
             tm.release(id);
             synchronized (READY) {
@@ -166,17 +166,8 @@ public final class CoverTextureCache {
         long t0 = System.currentTimeMillis();
         try {
             String url = coverUrl + (coverUrl.indexOf('?') >= 0 ? "&param=128y128" : "?param=128y128");
-            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
-                .header("User-Agent", USER_AGENT)
-                .build();
-            HttpResponse<byte[]> response = ImageLoader.client().send(
-                request, HttpResponse.BodyHandlers.ofByteArray());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                fail(key, "http " + response.statusCode());
-                return;
-            }
-            byte[] body = response.body();
+            byte[] body = ImageUrlPolicy.fetch(url, MAX_BYTES,
+                Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS));
             if (body == null || body.length == 0 || body.length > MAX_BYTES) {
                 fail(key, "bad body " + (body == null ? 0 : body.length));
                 return;
@@ -262,7 +253,4 @@ public final class CoverTextureCache {
         }
     }
 
-    private static String keyOf(String url) {
-        return Integer.toHexString(url.hashCode());
-    }
 }
