@@ -25,6 +25,9 @@ public class ChatEmojiPanel {
     private static final int KAO_COL_W = 90;
     private static final int EMOTE_SLOT = 26;
     private static final int EMOTE_COLS = 5;
+    /** 滚动条向面板内缩，避免滑块底部越过圆角。 */
+    private static final int SCROLLBAR_INSET_X = 6;
+    private static final int SCROLLBAR_INSET_Y = 5;
 
     // 面板宽度自适应：聊天面板按固定物理宽设计（6x 时 panelW 收缩到 ~166），
     // 表情面板若固定 170 逻辑宽会反超面板 → clamp 边界反转 → 溢出屏幕左边。
@@ -496,9 +499,9 @@ public class ChatEmojiPanel {
             int px, int pw, int cy, int ch, int totalH, int scroll, int maxScroll, float alpha) {
         sbMaxScroll = 0;
         if (totalH <= ch || maxScroll <= 0) return;
-        int trackX = px + pw - 3;
-        int top = cy + 2;
-        int trackH = Math.max(1, ch - 4);
+        int trackX = px + pw - SCROLLBAR_INSET_X;
+        int top = cy + SCROLLBAR_INSET_Y;
+        int trackH = Math.max(1, ch - SCROLLBAR_INSET_Y * 2);
         int thumbH = Math.max(8, (int) ((long) trackH * trackH / totalH));
         thumbH = Math.min(thumbH, trackH);
         int travel = trackH - thumbH;
@@ -774,9 +777,9 @@ public class ChatEmojiPanel {
         if (totalH <= ch) return false;
         int maxScroll = Math.max(0, totalH - ch + 4);
         if (maxScroll <= 0) return false;
-        int trackX = px + pw - 3;
-        int top = cy + 2;
-        int trackH = Math.max(1, ch - 4);
+        int trackX = px + pw - SCROLLBAR_INSET_X;
+        int top = cy + SCROLLBAR_INSET_Y;
+        int trackH = Math.max(1, ch - SCROLLBAR_INSET_Y * 2);
         if (mx < trackX || mx > trackX + 2 || my < top || my > top + trackH) return false;
         int thumbH = Math.max(8, (int) ((long) trackH * trackH / totalH));
         thumbH = Math.min(thumbH, trackH);

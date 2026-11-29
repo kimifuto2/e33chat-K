@@ -322,14 +322,11 @@ public class MentionNotificationBanner {
         float own = ChatBubbleClientSetup.config().bannerOffsetY() + topShift;
         // 聊天面板打开时音乐岛画在面板下方（屏内只画 @ 横幅），此时不让位
         if (musicIslandSuppressed) return own;
-        int shift = MusicIslandBanner.INSTANCE.stackShift();
-        if (shift <= 0) return own;
-        // 两个胶囊的避让下压各自独立平滑（水平重叠判定用的半宽不同），所以不能只加
-        // 固定高度：取「本横幅自己的下压 + 让位量」与本岛真实底边的较大者，任何情况下都不重叠。
-        float islandBottom = ChatBubbleClientSetup.config().bannerOffsetY()
-            + MusicIslandBanner.INSTANCE.topShiftPx()
-            + MusicIslandBanner.INSTANCE.heightPx() + STACK_GAP;
-        return Math.max(own + shift, islandBottom);
+        int islandBottom = MusicIslandBanner.INSTANCE.stackBottomPx();
+        if (islandBottom <= 0) return own;
+        // 音乐岛本体已按「完整胶囊 / 顶部小白条」自己算真实底边，这里直接取它，
+        // 不叠加固定的 H，也不再用旧的 topShift 公式。
+        return Math.max(own, islandBottom);
     }
 
     private float targetY(int index, ActiveBanner b) {
