@@ -221,6 +221,10 @@ public final class ImageUrlPolicy {
                 }
             }
             return addresses[0];
+        } catch (SocketTimeoutException e) {
+            // remainingMillis() may throw after the Future was submitted; cancel it here too.
+            lookup.cancel(true);
+            throw e;
         } catch (TimeoutException e) {
             lookup.cancel(true);
             throw new SocketTimeoutException("image DNS deadline exceeded");
