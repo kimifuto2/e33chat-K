@@ -262,6 +262,11 @@ final class GroupStore {
                     damaged = true;
                     continue;
                 }
+                if (group.hasMember(memberId)) {
+                    // 重复成员 UUID：保留第一条，后续记录不再覆盖名字，原文件进入只读。
+                    damaged = true;
+                    continue;
+                }
                 group.putMember(memberId, asString(member.get("name")));
             }
         }
