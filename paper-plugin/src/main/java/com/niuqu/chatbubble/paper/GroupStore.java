@@ -181,7 +181,7 @@ final class GroupStore {
         if (snap.groups.size() > MAX_GROUPS) {
             snap.overLimit = true;
         }
-        readPending(rootMap.get("pendingInvites"), snap);
+        readPending(rootMap.get("pendingInvites"), rootMap.containsKey("pendingInvites"), snap);
         return snap;
     }
 
@@ -245,18 +245,25 @@ final class GroupStore {
     }
 
     /** {@code pendingInvites}：Paper 的额外字段；缺失是合法的（旧 Fabric 文件），结构坏掉则进入只读保护。 */
-    private static void readPending(Object value, Snapshot snap) {
+    private static void readPending(Object value, boolean present, Snapshot snap) {
+        // 字段缺失是合法的（旧 Fabric 文件没有 pendingInvites）；存在但类型错误（含显式 null）才是损坏。
+        if (!present) {
+            return;
+        }
         List<Object> list = asList(value);
         if (list == null) {
+            snap.damaged = true;
             return;
         }
         for (Object item : list) {
             Map<String, Object> map = asMap(item);
             if (map == null) {
+                snap.damaged = true;
                 continue;
             }
             UUID groupId = parseUuid(asString(map.get("group")));
             if (groupId == null) {
+                snap.damaged = true;
                 continue;
             }
             LinkedHashSet<UUID> players = new LinkedHashSet<>();
