@@ -25,7 +25,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
@@ -67,16 +66,17 @@ public final class ImageUrlPolicy {
         });
     /**
      * DNS is a blocking native call; run it off the image worker pool with a timeout.
-     * The queue is deliberately synchronous: if all resolver threads are stuck in a
-     * native getaddrinfo call, new lookups fail fast instead of accumulating an
-     * unbounded queue. cancel(true) is only best-effort for native resolution.
+     * A pool uses a synchronous queue, so a saturated resolver fails fast instead of
+     * accumulating an unbounded queue. If both native resolver threads stop responding
+     * to interrupt (cancel is best-effort), a new generation of resolver threads is
+     * started so later requests are not permanently fail-closed; the generation cap
+     * bounds leaked native threads.
      */
-    private static final ExecutorService DNS_EXEC = new ThreadPoolExecutor(
-        2, 2, 0L, TimeUnit.MILLISECONDS, new SynchronousQueue<>(), r -> {
-            Thread t = new Thread(r, "e33chat-image-dns");
-            t.setDaemon(true);
-            return t;
-        }, new ThreadPoolExecutor.AbortPolicy());
+    private static final Object DNS_LOCK = new Object();
+    private static final int DNS_THREADS = 2;
+    private static final int MAX_DNS_GENERATIONS = 8;
+    private static volatile ThreadPoolExecutor dnsPool = newDnsPool(0);
+    private static int dnsGeneration;
 
     static {
         try {
@@ -139,17 +139,42 @@ public final class ImageUrlPolicy {
         return true;
     }
 
+    private static ThreadPoolExecutor newDnsPool(int generation) {
+        return new ThreadPoolExecutor(DNS_THREADS, DNS_THREADS, 0L, TimeUnit.MILLISECONDS,
+            new SynchronousQueue<>(), r -> {
+                Thread t = new Thread(r, "e33chat-image-dns-" + generation);
+                t.setDaemon(true);
+                return t;
+            }, new ThreadPoolExecutor.AbortPolicy());
+    }
+
+    private static Future<InetAddress[]> submitDns(String host) throws IOException {
+        for (int attempt = 0; attempt <= MAX_DNS_GENERATIONS + 1; attempt++) {
+            ThreadPoolExecutor pool = dnsPool;
+            try {
+                return pool.submit(() -> InetAddress.getAllByName(host));
+            } catch (RejectedExecutionException e) {
+                synchronized (DNS_LOCK) {
+                    if (dnsPool != pool) continue;
+                    if (dnsGeneration >= MAX_DNS_GENERATIONS) {
+                        throw new IOException("image DNS resolver exhausted", e);
+                    }
+                    ThreadPoolExecutor old = dnsPool;
+                    dnsGeneration++;
+                    dnsPool = newDnsPool(dnsGeneration);
+                    old.shutdownNow();
+                }
+            }
+        }
+        throw new IOException("image DNS resolver exhausted");
+    }
+
     /** Resolve, validate every address, and return the pinned address used for the connection. */
     private static InetAddress verifyResolvedHost(URI uri, long deadlineNanos) throws IOException {
         if (!isHttpUri(uri) || !isSafeHostLiteral(uri.getHost())) {
             throw new IOException("blocked image URL host");
         }
-        Future<InetAddress[]> lookup;
-        try {
-            lookup = DNS_EXEC.submit(() -> InetAddress.getAllByName(uri.getHost()));
-        } catch (RejectedExecutionException e) {
-            throw new IOException("image DNS resolver busy", e);
-        }
+        Future<InetAddress[]> lookup = submitDns(uri.getHost());
         try {
             InetAddress[] addresses = lookup.get(remainingMillis(deadlineNanos, 120_000), TimeUnit.MILLISECONDS);
             if (addresses.length == 0) throw new IOException("image URL resolved to no address");
