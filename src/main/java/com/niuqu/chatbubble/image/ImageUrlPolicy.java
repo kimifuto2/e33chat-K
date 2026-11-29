@@ -8,12 +8,14 @@ import javax.net.ssl.SSLSocketFactory;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
@@ -22,6 +24,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
  * URL safety and bounded HTTP body reading for chat-sourced images.
@@ -42,6 +48,12 @@ public final class ImageUrlPolicy {
     private static final int MAX_HEADER_BYTES = 64 * 1024;
     private static final int MAX_LINE_BYTES = 8 * 1024;
     private static final SSLSocketFactory SSL_FACTORY;
+    private static final ScheduledExecutorService DEADLINE_CLOSER =
+        Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "e33chat-image-deadline");
+            t.setDaemon(true);
+            return t;
+        });
 
     static {
         try {
@@ -172,10 +184,13 @@ public final class ImageUrlPolicy {
      */
     public static byte[] fetch(String url, int maxBytes, Duration timeout) throws IOException {
         if (maxBytes <= 0) throw new IllegalArgumentException("maxBytes must be positive");
+        long timeoutMs = Math.max(1_000L, Math.min(120_000L, timeout.toMillis()));
+        long deadlineNanos = System.nanoTime() + timeoutMs * 1_000_000L;
         URI uri = URI.create(url);
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            ensureTime(deadlineNanos);
             InetAddress pinned = verifyResolvedHost(uri);
-            Response response = request(uri, pinned, maxBytes, timeout);
+            Response response = request(uri, pinned, maxBytes, deadlineNanos);
             if (response.status >= 300 && response.status < 400) {
                 String location = response.headers.get("location");
                 if (location == null || location.isBlank()) {
@@ -192,7 +207,7 @@ public final class ImageUrlPolicy {
         throw new IOException("too many image redirects");
     }
 
-    private static Response request(URI uri, InetAddress pinned, int maxBytes, Duration timeout)
+    private static Response request(URI uri, InetAddress pinned, int maxBytes, long deadlineNanos)
         throws IOException {
         boolean https = "https".equalsIgnoreCase(uri.getScheme());
         int port = uri.getPort() > 0 ? uri.getPort() : (https ? 443 : 80);
@@ -202,12 +217,15 @@ public final class ImageUrlPolicy {
         String bareHost = (host.startsWith("[") && host.endsWith("]"))
             ? host.substring(1, host.length() - 1) : host;
 
-        int timeoutMs = (int) Math.max(1_000L, Math.min(120_000L, timeout.toMillis()));
         Socket raw = new Socket();
         Socket socket = raw;
+        ScheduledFuture<?> deadlineTask = null;
         try {
-            raw.connect(new InetSocketAddress(pinned, port), Math.min(timeoutMs, 8_000));
-            raw.setSoTimeout(timeoutMs);
+            deadlineTask = DEADLINE_CLOSER.schedule(() -> {
+                try { raw.close(); } catch (IOException ignored) {}
+            }, remainingMillis(deadlineNanos, 120_000), TimeUnit.MILLISECONDS);
+            raw.connect(new InetSocketAddress(pinned, port), remainingMillis(deadlineNanos, 8_000));
+            raw.setSoTimeout(remainingMillis(deadlineNanos, 120_000));
             if (https) {
                 SSLSocket ssl = (SSLSocket) SSL_FACTORY.createSocket(raw, bareHost, port, true);
                 SSLParameters params = ssl.getSSLParameters();
@@ -216,7 +234,9 @@ public final class ImageUrlPolicy {
                     params.setServerNames(List.of(new SNIHostName(bareHost)));
                 }
                 ssl.setSSLParameters(params);
+                ssl.setSoTimeout(remainingMillis(deadlineNanos, 120_000));
                 ssl.startHandshake();
+                ensureTime(deadlineNanos);
                 socket = ssl;
             }
             String path = uri.getRawPath();
@@ -233,7 +253,8 @@ public final class ImageUrlPolicy {
             out.write(request.getBytes(StandardCharsets.ISO_8859_1));
             out.flush();
 
-            BufferedInputStream in = new BufferedInputStream(socket.getInputStream());
+            BufferedInputStream in = new BufferedInputStream(
+                new DeadlineInputStream(socket.getInputStream(), socket, deadlineNanos));
             int status;
             Map<String, String> headers;
             while (true) {
@@ -276,6 +297,7 @@ public final class ImageUrlPolicy {
             if (body.length == 0) throw new IOException("empty image body");
             return new Response(status, headers, body);
         } finally {
+            if (deadlineTask != null) deadlineTask.cancel(false);
             try { socket.close(); } catch (IOException ignored) {}
             if (socket != raw) {
                 try { raw.close(); } catch (IOException ignored) {}
@@ -284,6 +306,50 @@ public final class ImageUrlPolicy {
     }
 
     private record Response(int status, Map<String, String> headers, byte[] body) {}
+
+    private static void ensureTime(long deadlineNanos) throws SocketTimeoutException {
+        if (System.nanoTime() - deadlineNanos >= 0) {
+            throw new SocketTimeoutException("image request deadline exceeded");
+        }
+    }
+
+    private static int remainingMillis(long deadlineNanos, int capMillis) throws SocketTimeoutException {
+        long remaining = deadlineNanos - System.nanoTime();
+        if (remaining <= 0) throw new SocketTimeoutException("image request deadline exceeded");
+        long millis = (remaining + 999_999L) / 1_000_000L;
+        return (int) Math.max(1L, Math.min(capMillis, millis));
+    }
+
+    /**
+     * Re-arms SO_TIMEOUT before every blocking read so a server that trickles one byte
+     * just before each timeout cannot extend a request beyond the caller's deadline.
+     */
+    private static final class DeadlineInputStream extends FilterInputStream {
+        private final Socket socket;
+        private final long deadlineNanos;
+
+        DeadlineInputStream(InputStream in, Socket socket, long deadlineNanos) {
+            super(in);
+            this.socket = socket;
+            this.deadlineNanos = deadlineNanos;
+        }
+
+        private void arm() throws IOException {
+            socket.setSoTimeout(remainingMillis(deadlineNanos, 120_000));
+        }
+
+        @Override
+        public int read() throws IOException {
+            arm();
+            return super.read();
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            arm();
+            return super.read(b, off, len);
+        }
+    }
 
     private static Map<String, String> readHeaders(InputStream in) throws IOException {
         Map<String, String> headers = new LinkedHashMap<>();
