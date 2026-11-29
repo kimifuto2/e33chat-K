@@ -79,7 +79,7 @@ public final class MusicIslandBanner {
     private static final int BAR_TOP = 1;
     /** 折叠/展开动画时间常数（120ms 指数平滑）。 */
     private static final float COLLAPSE_TAU_MS = 120f;
-    /** Jade / Boss 血条完全消失后，至少保持折叠 1 秒再展开。 */
+    /** Jade / Boss 血条或 Tab 列表完全消失后，至少保持折叠 1 秒再展开。 */
     private static final long CONFLICT_CLEAR_DELAY_MS = 1000L;
 
     private float alpha;
@@ -90,7 +90,7 @@ public final class MusicIslandBanner {
     /** 0 = 完整胶囊，1 = 顶部白色小条；Jade/Boss 冲突时折叠而不是下移。 */
     private float collapse;
     private long collapseLastMs;
-    /** 最后一次检测到 Jade / Boss 冲突的时间；用于 1 秒延迟展开。 */
+    /** 最后一次检测到 Jade / Boss / Tab 列表冲突的时间；用于 1 秒延迟展开。 */
     private long lastConflictMs;
 
     private MusicIslandBanner() {}
@@ -301,16 +301,16 @@ public final class MusicIslandBanner {
      * 所以不做水平重叠判定，屏上有血条就整体让位。
      */
     /**
-     * 冲突折叠：Boss 血条或与其水平重叠的 Jade 描述框出现时，完整胶囊平滑收缩成
+     * 冲突折叠：Boss 血条、与其水平重叠的 Jade 描述框或 Tab 玩家列表出现时，完整胶囊平滑收缩成
      * 顶部居中的白色小条（距屏幕上缘 1px），而不是向下平移占用屏幕空间。
-     * 使用 120ms 指数平滑；Jade / Boss 都消失后还要再等 1 秒才展开，
+     * 使用 120ms 指数平滑；Jade / Boss / Tab 列表都消失后还要再等 1 秒才展开，
      * 避免血条刚好消失一瞬间就弹回完整胶囊。
      */
     private void updateCollapse(long nowMs) {
         MinecraftClient mc = MinecraftClient.getInstance();
         int screenW = mc.getWindow().getScaledWidth();
 
-        boolean conflict = BossBarCompat.bottomPx() > 0;
+        boolean conflict = BossBarCompat.bottomPx() > 0 || playerListVisible();
 
         JadeCompat.Rect jade = JadeCompat.tooltipRect();
         if (jade != null) {
@@ -337,6 +337,12 @@ public final class MusicIslandBanner {
         float k = 1f - (float) Math.exp(-dt / COLLAPSE_TAU_MS);
         collapse += (target - collapse) * k;
         if (Math.abs(target - collapse) < 0.005f) collapse = target;
+    }
+
+    /** 按住 Tab 后原版会显示玩家列表；此时完整音乐胶囊也折叠成小白条。 */
+    private static boolean playerListVisible() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        return mc != null && mc.options != null && mc.options.playerListKey.isPressed();
     }
 
     private static float smoothstep(float t) {
