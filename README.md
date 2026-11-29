@@ -1,7 +1,7 @@
 # E33Chat · Minecraft 1.21.11 Fabric 版
 
 > **本分支：`main` · Minecraft 1.21.11（稳定线）**
-> 产物：**`e33chat-Fabric-1.21.11-3.2.3.jar`**（1,557,580 字节 / ≈1.47 MiB） · 模组版本 **3.2.3**
+> 产物：**`e33chat-Fabric-1.21.11-3.2.3.jar`**（1,555,592 字节 / ≈1.47 MiB） · 模组版本 **3.2.3**
 >
 > 本轮 3.2.3（后续补丁）：图片/表情右键「引用 / 复制 / 保存」，图片统一保存到实例 `E33Chat/images`；图片缩略图淡入/退场动画与多图间距；音乐横幅遇到 Jade / Boss / Tab 玩家列表时折叠成顶部 64×2px 小白条，1 秒后展开；表情复制粘贴显示主题色 `[表情]` 并可整块删除，重复表情不再合并；补充 Spatial GUI 3D 兼容说明，并加固群聊持久化只读保护与邀请过期处理；多图消息右键保存全部图片/表情，图片下载增加内网/重定向防护、整请求时限与安全流式读取。
 > 仓库：[kimifuto2/e33chat-K](https://github.com/kimifuto2/e33chat-K) · 上游：[E33EPUS/E33Chat](https://github.com/E33EPUS/E33Chat)（MIT）
@@ -16,9 +16,9 @@
 
 | 分支 | Minecraft | 定位 | 产物 jar（各分支最新） | 大小 |
 |---|---|---|---|---|
-| **`main`**（本分支） | 1.21.11 | 稳定线 | `e33chat-Fabric-1.21.11-3.2.3.jar` | 1,557,580 B |
-| `mc26.3` | 26.3 | 26.x 移植线 | `e33chat-Fabric-26.3-3.2.3.jar` | 1,559,569 B |
-| `mc26.2` | 26.2 | 26.x 移植线 | `e33chat-Fabric-26.2-3.2.3.jar` | 1,559,578 B |
+| **`main`**（本分支） | 1.21.11 | 稳定线 | `e33chat-Fabric-1.21.11-3.2.3.jar` | 1,555,592 B |
+| `mc26.3` | 26.3 | 26.x 移植线 | `e33chat-Fabric-26.3-3.2.3.jar` | 1,557,449 B |
+| `mc26.2` | 26.2 | 26.x 移植线 | `e33chat-Fabric-26.2-3.2.3.jar` | 1,557,462 B |
 
 > 三个分支都在 **<https://github.com/kimifuto2/e33chat-K>** 下。`mc26.3` / `mc26.2` 是 **26.x 移植线**（Mojang 年份版本号），构建链与 1.21.11 差异很大（Java 25 / Gradle 9.8+ / Loom 1.19.3 / 不再混淆），详见对应分支 README 的「26.x 移植说明」；**本分支（`main`）只针对 1.21.11**。
 
@@ -210,7 +210,7 @@
 - **纯反射软兼容**：E33Chat 不把 Spatial GUI 作为硬依赖，也不在类常量池里引用它；未安装或未启用时布局与原来的平面聊天屏完全一致。
 - 检测到 Spatial GUI 后，自动把 `ChatBubbleScreen` 加入其 `enabledScreens` / `seenScreens`，并尊重用户已有的 `disabledScreens`；不会强行打开被用户禁用的界面。
 - 3D 模式下聊天面板在 Spatial 平面内居中，默认固定尺寸 **280 × 240** 逻辑像素，首次进入默认展开侧栏；通知横幅绘制在 3D 平面内，随平面缩放/透视；面板自身不再播放 E33Chat 的开合动画，关闭动画交给 Spatial GUI。
-- 双击图片/表情打开的全屏查看器**不进入** 3D 平面，仍按原来的普通全屏叠层绘制；关闭后回到 Spatial 聊天面板。
+- 双击图片/表情打开的全屏查看器**不关闭聊天面板**，而是作为普通全屏叠层覆盖在 3D 界面之上；关闭后原界面保持不变。
 - 面板尺寸可单独配置：`config/e33chat/spatial-panel.json`，或打开 Mod Menu → E33Chat 配置 → 「Spatial GUI」分区调整宽高。
 - Spatial GUI 关闭 3D 模式或卸载后，自动回到普通全屏聊天布局，不影响其它功能。
 
@@ -290,8 +290,8 @@ java.lang.IllegalStateException: Cannot register channel. Too many channel regis
 
 | 文件 | 大小 |
 |---|---|
-| `build/libs/e33chat-Fabric-1.21.11-3.2.3.jar` | 1,557,580 B |
-| `build/libs/e33chat-Fabric-1.21.11-3.2.3-sources.jar` | 1,291,936 B |
+| `build/libs/e33chat-Fabric-1.21.11-3.2.3.jar` | 1,555,592 B |
+| `build/libs/e33chat-Fabric-1.21.11-3.2.3-sources.jar` | 1,290,621 B |
 
 ---
 
