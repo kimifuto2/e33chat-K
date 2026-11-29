@@ -31,6 +31,7 @@ import com.niuqu.chatbubble.store.GroupStore;
 import com.niuqu.chatbubble.ui.EmoteStore;
 import com.niuqu.chatbubble.ui.ImageMessageComposer;
 import com.niuqu.chatbubble.ui.ImageViewerOverlay;
+import com.niuqu.chatbubble.ui.ImageViewerScreen;
 import com.niuqu.chatbubble.image.BracketCodec;
 import com.niuqu.chatbubble.image.ImageBatchUploader;
 import com.niuqu.chatbubble.image.ImageMessageClient;
@@ -1719,6 +1720,18 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         return isSpatialMode();
     }
 
+    /** HUD 横幅按 Spatial 面板实际宽度等比缩放；普通模式为 1。 */
+    public float bannerLayoutScale() {
+        if (!isSpatialMode()) return 1f;
+        return Math.max(0.35f, Math.min(1.25f, panelW / 280f));
+    }
+
+    /** 实际渲染面板中心（含侧栏偏移），供横幅跟随面板位置。 */
+    public float bannerLayoutCenterX() {
+        if (!isSpatialMode()) return width / 2f;
+        return panelX + panelW / 2f;
+    }
+
     /** Spatial GUI 3D 模式：面板横坐标随侧边栏宽度整体居中。 */
     private int spatialSidebarVisibleWidth() {
         // Spatial 模式下侧栏宽度随动画连续变化：面板与消息区向右滑，
@@ -2495,8 +2508,12 @@ quickChatInput.setVisible(true);
             ImageHit ih = imageAt(mouseX, mouseY);
             if (ih != null) {
                 if (doubleClick) {
-                    spatialViewerOverlay = isSpatialMode();
-                    imageViewer.open(ih.url(), false, ih.emote());
+                    if (isSpatialMode()) {
+                        Minecraft.getInstance().gui.setScreen(new ImageViewerScreen(this, ih.url(), ih.emote()));
+                    } else {
+                        spatialViewerOverlay = false;
+                        imageViewer.open(ih.url(), false, ih.emote());
+                    }
                 }
                 return true;
             }
@@ -3423,11 +3440,6 @@ boolean selDrag = textSelection.isDragActive();
         }
         if (!imageViewer.visible) spatialViewerOverlay = false;
 
-        // Spatial GUI captures this screen into a 3D plane. Draw the notification
-        // banner inside that texture so it shares the plane's scale/perspective.
-        if (isSpatialMode()) {
-            MentionNotificationBanner.INSTANCE.render(g, width, height, false);
-        }
 
     }
 
@@ -6723,6 +6735,29 @@ if (cmpLogged < 3 && quoteSenderMatches(m, owner.replySender())) {
 
     // 父类 setChatFromHistory 访问 package-private chatInputSuggestor（跨 ?null），
     // override 用自己的实现（history 字段也私有化到本类）
+    /**
+     * 历史消息里如果是单条 E33Emote 代码，回显为和复制粘贴一致的 {@code [表情]}，
+     * 并把原始代码暂存到 pastedEmoteCode，回车时原样发回，避免把内部代码显示在输入框。
+     * 普通图片/多表情消息保持原样，防止占位符与多个代码错位。
+     */
+    private void setChatFromHistoryText(String raw) {
+        if (raw == null) { input.setValue(""); pastedEmoteCode = null; return; }
+        BracketCodec.ParseResult parsed = BracketCodec.parse(Component.literal(raw));
+        if (parsed.images().size() == 1 && parsed.images().get(0).emote()) {
+            BracketCodec.ImageRef ref = parsed.images().get(0);
+            String token = "[[E33Emote,url=" + ref.url() + "]]";
+            String display = raw.replace(token, "[表情]");
+            if (display.contains("[表情]") && !display.contains("[[E33Emote")) {
+                input.setValue(display);
+                // setValue 可能触发 onInputEdited；必须在其后设置暂存代码。
+                pastedEmoteCode = token;
+                return;
+            }
+        }
+        input.setValue(raw);
+        pastedEmoteCode = null;
+    }
+
     @Override
     public void moveInHistory(int offset) {
         int size = minecraft.gui.hud.getChat().getRecentChat().size();
@@ -6731,9 +6766,10 @@ if (cmpLogged < 3 && quoteSenderMatches(m, owner.replySender())) {
             if (newPos == size) {
                 historyPos = size;
                 input.setValue(historyBuffer);
+                pastedEmoteCode = null;
             } else {
                 if (historyPos == size) historyBuffer = input.getValue();
-                input.setValue(minecraft.gui.hud.getChat().getRecentChat().get(newPos));
+                setChatFromHistoryText(minecraft.gui.hud.getChat().getRecentChat().get(newPos));
                 historyPos = newPos;
             }
         }
