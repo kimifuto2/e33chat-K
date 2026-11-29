@@ -1684,6 +1684,33 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         return spatialModeCached;
     }
 
+    /** Spatial 模式查看器按原始窗口鼠标坐标交互，不经过 3D 平面的坐标映射。 */
+    private int rawMouseX() {
+        var mc = Minecraft.getInstance();
+        return (int) (mc.mouseHandler.xpos() * (double) width
+            / Math.max(1, mc.getWindow().getWidth()));
+    }
+
+    private int rawMouseY() {
+        var mc = Minecraft.getInstance();
+        return (int) (mc.mouseHandler.ypos() * (double) height
+            / Math.max(1, mc.getWindow().getHeight()));
+    }
+
+    private MouseButtonEvent rawViewerClick(MouseButtonEvent source) {
+        return new MouseButtonEvent(rawMouseX(), rawMouseY(), source.buttonInfo());
+    }
+
+    public boolean isImageViewerVisible() {
+        return imageViewer.visible;
+    }
+
+    /** 由 afterRender 在 Spatial 平面绘制完成后调用，保持全屏查看器平面显示。 */
+    public void renderSpatialImageViewer(GuiGraphicsExtractor raw) {
+        UiCanvas g = UiCanvas.of(raw);
+        imageViewer.render(g, font, rawMouseX(), rawMouseY(), width, height, c());
+    }
+
     /** 供 HUD/屏幕叠层判断：Spatial 捕获本屏时，通知横幅必须画进屏幕纹理。 */
     public boolean isSpatialRendering() {
         return isSpatialMode();
@@ -2007,7 +2034,10 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (imageViewer.visible) return imageViewer.mouseScrolled(mouseX, mouseY, scrollY, width, height);
+        if (imageViewer.visible) {
+            if (isSpatialMode()) return imageViewer.mouseScrolled(rawMouseX(), rawMouseY(), scrollY, width, height);
+            return imageViewer.mouseScrolled(mouseX, mouseY, scrollY, width, height);
+        }
         // 群聊模态层优先：滚轮只滚模态里的成员/玩家列表，不穿透到聊天记录
         if (activeGroupModal != null) {
             activeGroupModal.ensureLayout();
@@ -2068,7 +2098,10 @@ if (this.getFocused() != null && this.getFocused().keyPressed(input))
         lastInputDragX = click.x();
         lastInputDragY = click.y();
         inputDragMoved = false;
-        if (imageViewer.visible) return imageViewer.mouseClicked(click, doubleClick, width, height);
+        if (imageViewer.visible) {
+            if (isSpatialMode()) return imageViewer.mouseClicked(rawViewerClick(click), doubleClick, width, height);
+            return imageViewer.mouseClicked(click, doubleClick, width, height);
+        }
         double mouseX = click.x();
         double mouseY = click.y();
         // 本类命中判定全按旧编号（0=左/1=右）书写，这里统一折算一次
@@ -2599,7 +2632,10 @@ TextSpan hit = (mouseY >= msgTop && mouseY <= msgBottom) ? findSelectionSpanAt(m
         lastInputDragX = click.x();
         lastInputDragY = click.y();
         inputDragMoved = true;
-        if (imageViewer.visible) return imageViewer.mouseDragged(click, width, height);
+        if (imageViewer.visible) {
+            if (isSpatialMode()) return imageViewer.mouseDragged(rawViewerClick(click), width, height);
+            return imageViewer.mouseDragged(click, width, height);
+        }
         if (emojiPanel.visible && emojiPanel.isScrollbarDragging()) {
             emojiPanel.dragScrollbar((int) click.y());
             return true;
@@ -3375,7 +3411,10 @@ boolean selDrag = textSelection.isDragActive();
             });
         }
 
-        imageViewer.render(g, font, mouseX, mouseY, width, height, c());
+        // Spatial 模式下查看器作为平面全屏叠层绘制，不能进入 3D 屏幕纹理。
+        if (!(isSpatialMode() && imageViewer.visible)) {
+            imageViewer.render(g, font, mouseX, mouseY, width, height, c());
+        }
 
         // Spatial GUI captures this screen into a 3D plane. Draw the notification
         // banner inside that texture so it shares the plane's scale/perspective.
