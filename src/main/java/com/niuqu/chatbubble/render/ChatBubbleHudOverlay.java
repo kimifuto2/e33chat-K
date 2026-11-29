@@ -72,6 +72,13 @@ public class ChatBubbleHudOverlay {
                 mc.getWindow().getGuiScaledHeight());
         }
 
+        // Spatial 的 3D 面板在 world 层绘制，HUD 在其后；查看器在这里画=不动聊天面板的平面覆盖层。
+        if (chatPanelOpen && ((ChatBubbleScreen) mc.gui.screen()).isImageViewerVisible()) {
+            ((ChatBubbleScreen) mc.gui.screen()).renderSpatialImageViewer(raw);
+            g.getMatrices().popMatrix();
+            return;
+        }
+
         // 睡觉时（BedScreen）也显示左下角的聊天图标 / [T] 提示（用户要求）；
         // 聊天面板打开时仍按原样隐藏。
         if (mc.gui.screen() != null && !(mc.gui.screen() instanceof com.niuqu.chatbubble.ui.BedScreen)) {
@@ -114,11 +121,8 @@ public class ChatBubbleHudOverlay {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options == null) return;
         if (mc.gui.screen() instanceof ChatBubbleScreen screen) {
-            // Spatial 模式已把横幅画进屏幕纹理；查看器则反过来必须在这里以平面全屏绘制。
-            if (screen.isSpatialRendering()) {
-                if (screen.isImageViewerVisible()) screen.renderSpatialImageViewer(raw);
-                return;
-            }
+            // Spatial 模式已把横幅画进屏幕纹理；查看器由 HUD 层在 3D 平面之后绘制。
+            if (screen.isSpatialRendering()) return;
             // 只画 @ 横幅：音乐横幅已由 HUD 层画在面板下方，这里再画一遍就会浮到面板之上
             MentionNotificationBanner.INSTANCE.render(g,
                 mc.getWindow().getGuiScaledWidth(),
