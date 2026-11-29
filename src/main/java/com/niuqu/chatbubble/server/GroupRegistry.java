@@ -88,6 +88,8 @@ public final class GroupRegistry {
     public static final long OWNER_INACTIVE_MS = 60L * 24 * 60 * 60 * 1000;
     /** 允许的服务器时钟偏差；超过该未来上限的群时间戳按损坏处理。 */
     private static final long MAX_TIMESTAMP_FUTURE_MS = 24L * 60 * 60 * 1000;
+    /** 在线群主心跳落盘间隔（异常崩溃时最多丢 5 分钟的活跃时间）。 */
+    private static final long OWNER_HEARTBEAT_SAVE_MS = 5L * 60 * 1000;
     public static final long PENDING_INVITE_TTL_MS = 10L * 60 * 1000;
     private static final long MAX_FILE_BYTES = 4L * 1024 * 1024;
 
@@ -135,6 +137,7 @@ public final class GroupRegistry {
     private static boolean loaded;
     private static boolean persistenceReadOnly;
     private static final Map<UUID, Long> createCooldown = new LinkedHashMap<>();
+    private static long lastOwnerHeartbeatMs;
     private static final Map<UUID, Map<UUID, Long>> pendingInviteAt = new LinkedHashMap<>();
 
     private static void log(String msg) {
@@ -174,6 +177,7 @@ public final class GroupRegistry {
         pendingInvites.clear();
         pendingInviteAt.clear();
         createCooldown.clear();
+        lastOwnerHeartbeatMs = 0L;
         loaded = false;
         persistenceReadOnly = false;
         storePath = null;
@@ -882,6 +886,7 @@ public final class GroupRegistry {
             return 0;
         }
         List<Group> removed = new ArrayList<>();
+        boolean ownerSeenChanged = false;
         for (Group g : new ArrayList<>(groups.values())) {
             if (g.creator == null) {
                 log("warn | skip cleanup, invalid creator | id=" + g.id);
@@ -889,7 +894,10 @@ public final class GroupRegistry {
             }
             ServerPlayerEntity online = server.getPlayerManager().getPlayer(g.creator);
             if (online != null) {
-                g.ownerLastSeen = now;
+                if (g.ownerLastSeen < now) {
+                    g.ownerLastSeen = now;
+                    ownerSeenChanged = true;
+                }
                 continue;
             }
             if (g.ownerLastSeen > 0 && g.ownerLastSeen <= now
@@ -920,6 +928,10 @@ public final class GroupRegistry {
                 if (p != null) sendEvent(p, g, GroupEventPayload.KIND_DISBANDED, g.name);
             }
             log("cleanup | disband inactive group | " + g);
+        }
+        if (removed.isEmpty() && ownerSeenChanged
+            && now - lastOwnerHeartbeatMs >= OWNER_HEARTBEAT_SAVE_MS) {
+            if (saveToDisk()) lastOwnerHeartbeatMs = now;
         }
         return removed.size();
     }

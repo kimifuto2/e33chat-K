@@ -54,6 +54,8 @@ final class GroupRegistry {
     static final int MAX_GROUPS_PER_PLAYER = 20;
     static final long CREATE_COOLDOWN_MS = 10_000L;
     static final long OWNER_INACTIVE_MS = 60L * 24 * 60 * 60 * 1000;
+    /** 在线群主心跳落盘间隔（异常崩溃时最多丢 5 分钟的活跃时间）。 */
+    private static final long OWNER_HEARTBEAT_SAVE_MS = 5L * 60 * 1000;
     static final long PENDING_INVITE_TTL_MS = 10L * 60 * 1000;
 
     /** 群事件 kind —— 与 Fabric {@code GroupEventPayload} 的常量逐字一致。 */
@@ -153,6 +155,7 @@ final class GroupRegistry {
     private static final Map<UUID, LinkedHashSet<UUID>> pendingInvites = new LinkedHashMap<>();
     private static final Map<UUID, Map<UUID, Long>> pendingInviteAt = new LinkedHashMap<>();
     private static final Map<UUID, Long> createCooldown = new LinkedHashMap<>();
+    private static long lastOwnerHeartbeatMs;
     private static boolean persistenceReadOnly;
     private static boolean creationDisabled;
 
@@ -175,6 +178,7 @@ final class GroupRegistry {
         pendingInvites.clear();
         pendingInviteAt.clear();
         createCooldown.clear();
+        lastOwnerHeartbeatMs = 0L;
         persistenceReadOnly = false;
         creationDisabled = false;
         store = storeFile == null ? null : new GroupStore(storeFile);
@@ -914,10 +918,17 @@ final class GroupRegistry {
             return 0;
         }
         List<Group> removed = new ArrayList<>();
+        boolean ownerSeenChanged = false;
         for (Group g : new ArrayList<>(groups.values())) {
             if (g.creator() == null) { log("warn | skip cleanup invalid creator | " + g.id()); continue; }
             Player online = online(g.creator());
-            if (online != null) { g.ownerLastSeen = now; continue; }
+            if (online != null) {
+                if (g.ownerLastSeen < now) {
+                    g.ownerLastSeen = now;
+                    ownerSeenChanged = true;
+                }
+                continue;
+            }
             if (g.ownerLastSeen > 0 && g.ownerLastSeen <= now
                 && now - g.ownerLastSeen > OWNER_INACTIVE_MS) removed.add(g);
         }
@@ -944,6 +955,10 @@ final class GroupRegistry {
                 if (p != null) sendEvent(p, g, KIND_DISBANDED, g.name());
             }
             log("cleanup | disband inactive group | " + g);
+        }
+        if (removed.isEmpty() && ownerSeenChanged
+            && now - lastOwnerHeartbeatMs >= OWNER_HEARTBEAT_SAVE_MS) {
+            if (save("owner_heartbeat")) lastOwnerHeartbeatMs = now;
         }
         return removed.size();
     }
@@ -1062,6 +1077,7 @@ final class GroupRegistry {
         UUID me = player.getUniqueId();
         int replayed = 0;
         boolean cleaned = false;
+        List<Group> replayGroups = new ArrayList<>();
         long now = System.currentTimeMillis();
         Map<UUID, LinkedHashSet<UUID>> savedPending = new LinkedHashMap<>();
         for (Map.Entry<UUID, LinkedHashSet<UUID>> entry : pendingInvites.entrySet()) {
@@ -1090,10 +1106,7 @@ final class GroupRegistry {
                 cleaned = true;
                 continue;
             }
-            sendInviteEvent(player, g, INVITE_INVITE,
-                nameOf(g.creator(), g.creator() == null ? "" : g.members.get(g.creator())),
-                player.getName());
-            replayed++;
+            replayGroups.add(g);
         }
         if (cleaned) {
             if (!save("join_cleanup")) {
@@ -1102,7 +1115,15 @@ final class GroupRegistry {
                 pendingInviteAt.clear();
                 pendingInviteAt.putAll(savedExpiry);
                 player.sendMessage("Group data could not be saved; pending invite cleanup was not committed.");
+                return;
             }
+        }
+        // 清理结果已落盘（或无清理）后才发送回放邀请，避免只读状态下发出无法接受的按钮。
+        for (Group g : replayGroups) {
+            sendInviteEvent(player, g, INVITE_INVITE,
+                nameOf(g.creator(), g.creator() == null ? "" : g.members.get(g.creator())),
+                player.getName());
+            replayed++;
         }
         if (replayed > 0) {
             log("invite replayed | player=" + player.getName() + " | invites=" + replayed);
