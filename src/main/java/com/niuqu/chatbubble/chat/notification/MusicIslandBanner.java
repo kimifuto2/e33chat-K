@@ -73,15 +73,21 @@ public final class MusicIslandBanner {
     /** Boss 血条底边与胶囊之间的最小间距（血条是原版 HUD，位置不能动，只能胶囊让位）。 */
     private static final int BOSS_GAP = 4;
     private static final double JADE_SHIFT_TAU_MS = 90.0;
+    /** 与 Jade / Boss 血条冲突时折叠成的小白条：宽 64、高 4、距屏幕上缘 4px。 */
+    private static final int BAR_W = 64;
+    private static final int BAR_H = 4;
+    private static final int BAR_TOP = 4;
+    /** 折叠/展开动画时间常数（120ms 指数平滑）。 */
+    private static final float COLLAPSE_TAU_MS = 120f;
 
     private float alpha;
     private long lastMs;
     private long holdUntilMs;
     private DangoMusicCompat.NowPlaying now;
 
-    /** 顶部避让（Jade 描述框 / Boss 血条）的平滑下压量（本岛自己的，与 @ 横幅同公式）。 */
-    private float topShift;
-    private long topShiftLastMs;
+    /** 0 = 完整胶囊，1 = 顶部白色小条；Jade/Boss 冲突时折叠而不是下移。 */
+    private float collapse;
+    private long collapseLastMs;
 
     private MusicIslandBanner() {}
 
@@ -106,7 +112,7 @@ public final class MusicIslandBanner {
         if (alpha < 0f) alpha = 0f;
         if (alpha > 1f) alpha = 1f;
         if (alpha <= 0f) this.now = null;   // 完全淡出后释放快照
-        updateTopShift(nowMs);
+        updateCollapse(nowMs);
     }
 
     /** 当前不透明度（0..1）。 */
@@ -129,7 +135,15 @@ public final class MusicIslandBanner {
      * @ 横幅用它与 {@link #heightPx()} 算出本岛的真实底边，保证两者不会重叠。
      */
     public int topShiftPx() {
-        return (int) topShift;
+        return 0;
+    }
+
+    /** 本岛实际底边（含与下方 @ 横幅的 4px 间距），供 @ 横幅避让。 */
+    public int stackBottomPx() {
+        if (!visible()) return 0;
+        float c = smoothstep(collapse);
+        float top = lerp(ChatBubbleClientSetup.config().bannerOffsetY(), BAR_TOP, c);
+        return (int) (top + lerp(H, BAR_H, c) + STACK_GAP);
     }
 
     /**
@@ -140,7 +154,7 @@ public final class MusicIslandBanner {
      */
     public int stackShift() {
         if (!visible()) return 0;
-        return H + STACK_GAP;
+        return Math.max(0, stackBottomPx() - ChatBubbleClientSetup.config().bannerOffsetY());
     }
 
     private static boolean enabled() {
@@ -177,33 +191,43 @@ public final class MusicIslandBanner {
 
         float cfgAlphaMul = ChatBubbleClientSetup.config().bannerOpacity() / 100f;
         int cornerRadius = ChatBubbleClientSetup.config().bannerCornerRadius();
-        int x = (screenW - w) / 2 + ChatBubbleClientSetup.config().bannerOffsetX();
-        // 用户决定：不为 DangoMusic 自带的灵动岛让位（他会自己关掉那个岛），本岛位置固定不动
-        int y = (int) (ChatBubbleClientSetup.config().bannerOffsetY() + topShift);
-        int iy = y;
+        int fullX = (screenW - w) / 2 + ChatBubbleClientSetup.config().bannerOffsetX();
+        int fullY = ChatBubbleClientSetup.config().bannerOffsetY();
+        float c = smoothstep(collapse);
+        int x = Math.round(lerp(fullX, (screenW - BAR_W) / 2f, c));
+        int y = Math.round(lerp(fullY, BAR_TOP, c));
+        int drawW = Math.round(lerp(w, BAR_W, c));
+        int drawH = Math.round(lerp(H, BAR_H, c));
+        int drawRadius = Math.round(lerp(cornerRadius, 2f, c));
 
         float bgAlphaMul = alpha * cfgAlphaMul;
-        int bg = theme.bannerBg();
-        int shadowAlpha = (int) (UiTokens.SHADOW_ALPHA_PANEL * bgAlphaMul);
-        RoundRectRenderer.fill(g, x + SHADOW_OFF, iy + SHADOW_OFF,
-            x + w + SHADOW_OFF, iy + H + SHADOW_OFF, cornerRadius, shadowAlpha << 24);
+        int bg = lerpArgb(theme.bannerBg(), 0xFFFFFFFF, c);
+        int shadowAlpha = (int) (UiTokens.SHADOW_ALPHA_PANEL * bgAlphaMul * (1f - c));
+        if (shadowAlpha > 0) {
+            RoundRectRenderer.fill(g, x + SHADOW_OFF, y + SHADOW_OFF,
+                x + drawW + SHADOW_OFF, y + drawH + SHADOW_OFF, drawRadius, shadowAlpha << 24);
+        }
         int bgAlpha = (int) ((bg >>> 24) * bgAlphaMul);
-        RoundRectRenderer.fill(g, x, iy, x + w, iy + H, cornerRadius,
+        RoundRectRenderer.fill(g, x, y, x + drawW, y + drawH, drawRadius,
             (bgAlpha << 24) | (bg & 0x00FFFFFF));
 
-        drawCover(g, np.coverUrl(), x + PAD_L, iy + (H - COVER) / 2, theme);
+        // 折叠时文字/封面只做短促淡出，避免缩到 4px 高时出现挤压重影。
+        float contentAlpha = alpha * Math.max(0f, 1f - c * 1.8f);
+        if (contentAlpha > 0.01f && drawH >= COVER) {
+            drawCover(g, np.coverUrl(), x + PAD_L, y + (drawH - COVER) / 2, theme);
+        }
 
-        int line2Y = iy + LINE1_Y + LINE2_DY;
-        if (alpha > 0.003f) {
-            int titleAlpha = (int) ((theme.textPrimary() >>> 24) * alpha);
-            g.drawText(tr, titleShown, x + TEXT_X, iy + LINE1_Y,
+        int line2Y = y + LINE1_Y + LINE2_DY;
+        if (contentAlpha > 0.003f && drawW >= TEXT_X + 24) {
+            int titleAlpha = (int) ((theme.textPrimary() >>> 24) * contentAlpha);
+            g.drawText(tr, titleShown, x + TEXT_X, y + LINE1_Y,
                 (titleAlpha << 24) | (theme.textPrimary() & 0x00FFFFFF), false);
 
-            int subAlpha = (int) ((theme.textSecondary() >>> 24) * alpha);
+            int subAlpha = (int) ((theme.textSecondary() >>> 24) * contentAlpha);
             int subColor = (subAlpha << 24) | (theme.textSecondary() & 0x00FFFFFF);
             g.drawText(tr, artistShown, x + TEXT_X, line2Y, subColor, false);
             if (timeW > 0) {
-                g.drawText(tr, time, x + w - PAD_R - timeW, line2Y, subColor, false);
+                g.drawText(tr, time, x + drawW - PAD_R - timeW, line2Y, subColor, false);
             }
         }
     }
@@ -272,39 +296,53 @@ public final class MusicIslandBanner {
      * 避免打 BOSS 时胶囊突然跳位。Boss 血条固定水平居中（宽 182）且本岛也居中，
      * 所以不做水平重叠判定，屏上有血条就整体让位。
      */
-    private void updateTopShift(long nowMs) {
+    /**
+     * 冲突折叠：Boss 血条或与其水平重叠的 Jade 描述框出现时，完整胶囊平滑收缩成
+     * 顶部居中的白色小条（距屏幕上缘 4px），而不是向下平移占用屏幕空间。
+     * 使用 120ms 指数平滑；冲突消失后按同一路径展开。
+     */
+    private void updateCollapse(long nowMs) {
         MinecraftClient mc = MinecraftClient.getInstance();
         int screenW = mc.getWindow().getScaledWidth();
-        int screenH = mc.getWindow().getScaledHeight();
-        int offsetY = ChatBubbleClientSetup.config().bannerOffsetY();
-        float target = 0f;
 
-        int bossBottom = BossBarCompat.bottomPx();
-        if (bossBottom > 0) {
-            target = bossBottom + BOSS_GAP - offsetY;
-        }
+        boolean conflict = BossBarCompat.bottomPx() > 0;
 
         JadeCompat.Rect jade = JadeCompat.tooltipRect();
         if (jade != null) {
             float centerX = screenW / 2f + ChatBubbleClientSetup.config().bannerOffsetX();
             float halfW = MAX_W / 2f + 16f;
             boolean overlapsX = jade.x() < centerX + halfW && jade.right() > centerX - halfW;
-            if (overlapsX) {
-                target = Math.max(target, jade.bottom() + JADE_GAP - offsetY);
-            }
+            if (overlapsX) conflict = true;
         }
-        target = Math.max(0f, Math.min(target, screenH - 48f));
 
-        if (topShiftLastMs == 0L) {
-            topShift = target;
-            topShiftLastMs = nowMs;
+        float target = conflict ? 1f : 0f;
+        if (collapseLastMs == 0L) {
+            collapse = target;
+            collapseLastMs = nowMs;
             return;
         }
-        float dt = Math.min(250f, Math.max(0f, (float) (nowMs - topShiftLastMs)));
-        topShiftLastMs = nowMs;
+        float dt = Math.min(250f, Math.max(0f, (float) (nowMs - collapseLastMs)));
+        collapseLastMs = nowMs;
         if (dt <= 0f) return;
-        float k = 1f - (float) Math.exp(-dt / JADE_SHIFT_TAU_MS);
-        topShift += (target - topShift) * k;
-        if (Math.abs(target - topShift) < 0.5f) topShift = target;
+        float k = 1f - (float) Math.exp(-dt / COLLAPSE_TAU_MS);
+        collapse += (target - collapse) * k;
+        if (Math.abs(target - collapse) < 0.005f) collapse = target;
+    }
+
+    private static float smoothstep(float t) {
+        t = Math.max(0f, Math.min(1f, t));
+        return t * t * (3f - 2f * t);
+    }
+
+    private static float lerp(float a, float b, float t) {
+        return a + (b - a) * t;
+    }
+
+    private static int lerpArgb(int a, int b, float t) {
+        int aa = (int) Math.round(((a >>> 24) & 0xFF) + (((b >>> 24) & 0xFF) - ((a >>> 24) & 0xFF)) * t);
+        int rr = (int) Math.round(((a >>> 16) & 0xFF) + (((b >>> 16) & 0xFF) - ((a >>> 16) & 0xFF)) * t);
+        int gg = (int) Math.round(((a >>> 8) & 0xFF) + (((b >>> 8) & 0xFF) - ((a >>> 8) & 0xFF)) * t);
+        int bb = (int) Math.round((a & 0xFF) + ((b & 0xFF) - (a & 0xFF)) * t);
+        return (aa << 24) | (rr << 16) | (gg << 8) | bb;
     }
 }
