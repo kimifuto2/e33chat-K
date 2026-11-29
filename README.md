@@ -1,7 +1,7 @@
 # E33Chat · Minecraft 26.2 Fabric 版
 
 > **本分支：`mc26.2` · Minecraft 26.2（26.x 移植线）**
-> 产物：**`e33chat-Fabric-26.2-3.2.3.jar`**（1,541,468 字节 / ≈1.47 MiB） · 模组版本 **3.2.3**
+> 产物：**`e33chat-Fabric-26.2-3.2.3.jar`**（1,541,621 字节 / ≈1.47 MiB） · 模组版本 **3.2.3**
 >
 > 本轮 3.2.3（后续补丁）：图片/表情右键「引用 / 复制 / 保存」，图片统一保存到实例 `E33Chat/images`；图片缩略图淡入/退场动画与多图间距；音乐横幅遇到 Jade / Boss / Tab 玩家列表时折叠成顶部 64×2px 小白条，1 秒后展开；表情复制粘贴显示主题色 `[表情]` 并可整块删除，重复表情不再合并；补充 Spatial GUI 3D 兼容说明，并加固群聊持久化只读保护与邀请过期处理。
 > 仓库：[kimifuto2/e33chat-K](https://github.com/kimifuto2/e33chat-K) · 上游：[E33EPUS/E33Chat](https://github.com/E33EPUS/E33Chat)（MIT）
@@ -16,9 +16,9 @@
 
 | 分支 | Minecraft | 定位 | 产物 jar（3.2.3） | 大小 |
 |---|---|---|---|---|
-| `main` | 1.21.11 | 稳定线 | `e33chat-Fabric-1.21.11-3.2.3.jar` | 1,539,499 B |
-| `mc26.3` | 26.3 | 26.x 移植线 | `e33chat-Fabric-26.3-3.2.3.jar` | 1,541,452 B |
-| **`mc26.2`**（本分支） | 26.2 | 26.x 移植线 | `e33chat-Fabric-26.2-3.2.3.jar` | 1,541,468 B |
+| `main` | 1.21.11 | 稳定线 | `e33chat-Fabric-1.21.11-3.2.3.jar` | 1,539,643 B |
+| `mc26.3` | 26.3 | 26.x 移植线 | `e33chat-Fabric-26.3-3.2.3.jar` | 1,541,605 B |
+| **`mc26.2`**（本分支） | 26.2 | 26.x 移植线 | `e33chat-Fabric-26.2-3.2.3.jar` | 1,541,621 B |
 
 > 三个分支都在 **<https://github.com/kimifuto2/e33chat-K>** 下。**26.x 移植线**指 Mojang 改用年份版本号之后的版本，构建链与 1.21.11 差异很大（Java 25 / Gradle 9.8+ / Loom 1.19.3 / **不再混淆**）；`mc26.3` 与本分支环境基本相同，只有 Minecraft / Fabric API / 输入体系（GLFW vs SDL）不同（见「26.x 移植说明」最后一节）。
 
@@ -338,8 +338,8 @@ gradle build
 
 | 文件 | 大小 |
 |---|---|
-| `build/libs/e33chat-Fabric-26.2-3.2.3.jar` | 1,541,468 B |
-| `build/libs/e33chat-Fabric-26.2-3.2.3-sources.jar` | 1,281,631 B |
+| `build/libs/e33chat-Fabric-26.2-3.2.3.jar` | 1,541,621 B |
+| `build/libs/e33chat-Fabric-26.2-3.2.3-sources.jar` | 1,281,855 B |
 
 ---
 
