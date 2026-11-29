@@ -182,7 +182,11 @@ public final class GroupRegistry {
         if (storePath == null || !Files.exists(storePath)) return;
         try (Reader r = Files.newBufferedReader(storePath, StandardCharsets.UTF_8)) {
             Map<String, Object> root = GSON.fromJson(r, new TypeToken<Map<String, Object>>() {}.getType());
-            if (root == null) return;
+            if (root == null) {
+                persistenceReadOnly = true;
+                log("read-only | group store root is empty/null | file=" + storePath);
+                return;
+            }
             Object listObj = root.get("groups");
             boolean migrated = false;
             if (!(listObj instanceof List<?> list)) {
@@ -191,7 +195,11 @@ public final class GroupRegistry {
                 return;
             }
             for (Object o : list) {
-                if (!(o instanceof Map<?, ?> m)) continue;
+                if (!(o instanceof Map<?, ?> m)) {
+                    log("warn | corrupt group record (not an object) | value=" + o);
+                    persistenceReadOnly = true;
+                    continue;
+                }
                 try {
                     UUID id = UUID.fromString(String.valueOf(m.get("id")));
                     String name = m.get("name") == null ? "" : String.valueOf(m.get("name"));
@@ -208,15 +216,28 @@ public final class GroupRegistry {
                     Object memObj = m.get("members");
                     if (memObj instanceof List<?> mems) {
                         for (Object mo : mems) {
-                            if (!(mo instanceof Map<?, ?> mm)) continue;
+                            if (!(mo instanceof Map<?, ?> mm)) {
+                                log("warn | corrupt member record (not an object) | group=" + id + " | value=" + mo);
+                                persistenceReadOnly = true;
+                                continue;
+                            }
                             try {
                                 UUID mid = UUID.fromString(String.valueOf(mm.get("uuid")));
                                 String mname = mm.get("name") == null ? "" : String.valueOf(mm.get("name"));
-                                if (g.members.size() >= MAX_MEMBERS) break;
+                                if (g.members.size() >= MAX_MEMBERS) {
+                                    log("warn | member limit exceeded | group=" + id);
+                                    persistenceReadOnly = true;
+                                    break;
+                                }
                                 g.members.put(mid, mname);
-                            } catch (Throwable ignored) {
+                            } catch (Throwable t) {
+                                log("warn | corrupt member record | group=" + id + " | " + t);
+                                persistenceReadOnly = true;
                             }
                         }
+                    } else if (memObj != null) {
+                        log("warn | members is not an array | group=" + id);
+                        persistenceReadOnly = true;
                     }
                     if (g.members.isEmpty()) {
                         log("warn | skip empty group | id=" + id);
@@ -226,7 +247,9 @@ public final class GroupRegistry {
                     if (creator == null || !g.members.containsKey(creator)) {
                         // 不自动猜测新群主：标记为无效群，交给服务器管理员处理。
                         log("warn | invalid creator not in members | id=" + id + " | creator=" + creator);
+                        // 保留原文件中的 creator，避免下次正常保存把排查线索写成空值。
                         g.creator = null;
+                        persistenceReadOnly = true;
                     }
                     groups.put(id, g);
                 } catch (Throwable t) {
