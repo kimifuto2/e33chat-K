@@ -114,8 +114,11 @@ public class ChatBubbleHudOverlay {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options == null) return;
         if (mc.gui.screen() instanceof ChatBubbleScreen screen) {
-            // Spatial 模式已把横幅画进屏幕纹理（随 3D 平面缩放），这里不能再画一次。
-            if (screen.isSpatialRendering()) return;
+            // Spatial 模式已把横幅画进屏幕纹理；查看器则反过来必须在这里以平面全屏绘制。
+            if (screen.isSpatialRendering()) {
+                if (screen.isImageViewerVisible()) screen.renderSpatialImageViewer(raw);
+                return;
+            }
             // 只画 @ 横幅：音乐横幅已由 HUD 层画在面板下方，这里再画一遍就会浮到面板之上
             MentionNotificationBanner.INSTANCE.render(g,
                 mc.getWindow().getGuiScaledWidth(),
