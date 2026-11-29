@@ -36,6 +36,18 @@ class ImageUrlPolicyTest {
     }
 
     @Test
+    void tooMuchChunkMetadataIsRejected() throws Exception {
+        java.io.ByteArrayOutputStream wire = new java.io.ByteArrayOutputStream();
+        String ext = "x".repeat(4000);
+        for (int i = 0; i < 300; i++) {
+            wire.write(("1;" + ext + "\r\nX\r\n").getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+        }
+        wire.write("0\r\n\r\n".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+        assertThrows(IOException.class, () -> ImageUrlPolicy.readChunked(
+            new ByteArrayInputStream(wire.toByteArray()), 1024 * 1024));
+    }
+
+    @Test
     void boundedReadStopsOversizedBodies() throws Exception {
         byte[] exact = new byte[16];
         assertArrayEquals(exact, ImageUrlPolicy.readBounded(new ByteArrayInputStream(exact), 16));
