@@ -79,6 +79,8 @@ public final class MusicIslandBanner {
     private static final int BAR_TOP = 1;
     /** 折叠/展开动画时间常数（120ms 指数平滑）。 */
     private static final float COLLAPSE_TAU_MS = 120f;
+    /** Jade / Boss 血条完全消失后，至少保持折叠 1 秒再展开。 */
+    private static final long CONFLICT_CLEAR_DELAY_MS = 1000L;
 
     private float alpha;
     private long lastMs;
@@ -88,6 +90,8 @@ public final class MusicIslandBanner {
     /** 0 = 完整胶囊，1 = 顶部白色小条；Jade/Boss 冲突时折叠而不是下移。 */
     private float collapse;
     private long collapseLastMs;
+    /** 最后一次检测到 Jade / Boss 冲突的时间；用于 1 秒延迟展开。 */
+    private long lastConflictMs;
 
     private MusicIslandBanner() {}
 
@@ -299,7 +303,8 @@ public final class MusicIslandBanner {
     /**
      * 冲突折叠：Boss 血条或与其水平重叠的 Jade 描述框出现时，完整胶囊平滑收缩成
      * 顶部居中的白色小条（距屏幕上缘 1px），而不是向下平移占用屏幕空间。
-     * 使用 120ms 指数平滑；冲突消失后按同一路径展开。
+     * 使用 120ms 指数平滑；Jade / Boss 都消失后还要再等 1 秒才展开，
+     * 避免血条刚好消失一瞬间就弹回完整胶囊。
      */
     private void updateCollapse(long nowMs) {
         Minecraft mc = Minecraft.getInstance();
@@ -315,7 +320,12 @@ public final class MusicIslandBanner {
             if (overlapsX) conflict = true;
         }
 
-        float target = conflict ? 1f : 0f;
+        if (conflict) {
+            lastConflictMs = nowMs;
+        }
+        boolean holdCollapsed = conflict
+            || (lastConflictMs != 0L && nowMs - lastConflictMs < CONFLICT_CLEAR_DELAY_MS);
+        float target = holdCollapsed ? 1f : 0f;
         if (collapseLastMs == 0L) {
             collapse = target;
             collapseLastMs = nowMs;
