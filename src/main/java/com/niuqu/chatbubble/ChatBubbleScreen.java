@@ -13,6 +13,7 @@ import com.niuqu.chatbubble.chat.group.GroupUi;
 import com.niuqu.chatbubble.compat.IMBlockerCompat;
 import com.niuqu.chatbubble.compat.ModernUIEmojiCompat;
 import com.niuqu.chatbubble.compat.SpatialGuiCompat;
+import com.niuqu.chatbubble.chat.notification.MentionNotificationBanner;
 import com.niuqu.chatbubble.compat.NativeFileDialog;
 import com.niuqu.chatbubble.config.ChatBubbleConfigScreen;
 import com.niuqu.chatbubble.config.SpatialPanelConfig;
@@ -1714,6 +1715,11 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         return spatialModeCached;
     }
 
+    /** 供 HUD/屏幕叠层判断：Spatial 捕获本屏时，通知横幅必须画进屏幕纹理。 */
+    public boolean isSpatialRendering() {
+        return isSpatialMode();
+    }
+
     /** Spatial GUI 3D 模式：面板横坐标随侧边栏宽度整体居中。 */
     private int spatialSidebarVisibleWidth() {
         // Spatial 模式下侧栏宽度随动画连续变化：面板与消息区向右滑，
@@ -1731,7 +1737,7 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
         return Math.max(0, (width - panelW - visible) / 2);
     }
 
-    /** Spatial 3D 模式使用配置里的固定面板尺寸（逻辑像素，默认 400×438）。 */
+    /** Spatial 3D 模式使用配置里的固定面板尺寸（逻辑像素，默认 280×240）。 */
     private void applySpatialPanelBounds() {
         if (!isSpatialMode()) {
             panelTop = 0;
@@ -3397,7 +3403,12 @@ boolean selDrag = textSelection.isDragActive();
 
         imageViewer.render(g, textRenderer, mouseX, mouseY, width, height, c());
 
-        // Notification banner is rendered by ChatBubbleHudOverlay at z=300
+        // Spatial GUI captures this screen into a 3D plane. Draw the notification
+        // banner inside that texture so it shares the plane's scale/perspective;
+        // ChatBubbleHudOverlay.renderBannerForScreen skips it in Spatial mode.
+        if (isSpatialMode()) {
+            MentionNotificationBanner.INSTANCE.render(g, width, height, false);
+        }
     }
 
     /**

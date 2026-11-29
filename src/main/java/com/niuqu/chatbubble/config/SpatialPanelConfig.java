@@ -17,8 +17,11 @@ import java.nio.file.Path;
  * 配置屏的「面板」页有对应数字框；直接改 JSON 也可以。</p>
  */
 public final class SpatialPanelConfig {
-    public static final int DEFAULT_WIDTH = 400;
-    public static final int DEFAULT_HEIGHT = 438;
+    public static final int DEFAULT_WIDTH = 280;
+    public static final int DEFAULT_HEIGHT = 240;
+    /** 旧版默认值；首次加载到这两个值视为“未自定义”，迁移到新的 280×240。 */
+    private static final int LEGACY_DEFAULT_WIDTH = 400;
+    private static final int LEGACY_DEFAULT_HEIGHT = 438;
     private static final int MIN = 80;
     private static final int MAX = 2000;
 
@@ -65,6 +68,10 @@ public final class SpatialPanelConfig {
             if (data != null) {
                 if (data.width > 0) width = clamp(data.width);
                 if (data.height > 0) height = clamp(data.height);
+                if (width == LEGACY_DEFAULT_WIDTH && height == LEGACY_DEFAULT_HEIGHT) {
+                    width = DEFAULT_WIDTH;
+                    height = DEFAULT_HEIGHT;
+                }
             }
         } catch (IOException | RuntimeException ignored) {
             // 损坏/旧文件 → 保持默认值。
