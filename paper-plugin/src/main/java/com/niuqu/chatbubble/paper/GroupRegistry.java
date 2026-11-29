@@ -307,19 +307,40 @@ final class GroupRegistry {
      * {@code saveToDisk} 同一条口径）。调用方必须已经持有 {@code GroupRegistry} 的对象锁
      * —— 所有公开操作都是 {@code synchronized} 方法，所以直接调即可。
      */
-    private static void save(String reason) {
+    private static boolean save(String reason) {
         GroupStore s = store;
-        if (s == null || persistenceReadOnly) {
-            return;
+        if (s == null) {
+            return true;
+        }
+        if (persistenceReadOnly) {
+            return false;
         }
         try {
             int bytes = s.write(groups.values(), pendingInvites, pendingInviteAt);
             log("store saved | via=" + reason + " | groups=" + groups.size()
                 + " | pending=" + pendingCount() + " | bytes=" + bytes + " | file=" + s.file());
+            return true;
         } catch (Throwable t) {
-            log("store save failed | via=" + reason + " | file=" + s.file() + " | "
+            log("store save failed; entering read-only | via=" + reason + " | file=" + s.file() + " | "
                 + t.getClass().getSimpleName() + ": " + t.getMessage());
+            persistenceReadOnly = true;
+            return false;
         }
+    }
+
+    /** 配置了文件但已只读时，拒绝所有持久化变更；store=null 的纯内存模式仍可用。 */
+    private static boolean rejectIfReadOnly(Player actor) {
+        if (!persistenceReadOnly) return false;
+        log("operation denied | group store is read-only | actor=" + name(actor));
+        if (actor != null) {
+            actor.sendMessage("Group data is read-only because the save file needs repair.");
+        }
+        return true;
+    }
+
+    /** 清理过期的建群冷却项，避免长期运行时 Map 持续累积。 */
+    private static void pruneCreateCooldown(long now) {
+        createCooldown.entrySet().removeIf(e -> now - e.getValue() >= CREATE_COOLDOWN_MS);
     }
 
     // ================================================================ 查询
@@ -490,6 +511,7 @@ final class GroupRegistry {
         if (creator == null || payload == null) {
             return;
         }
+        if (rejectIfReadOnly(creator)) return;
         if (groups.size() < MAX_GROUPS) creationDisabled = false;
         if (creationDisabled || groups.size() >= MAX_GROUPS) {
             creator.sendMessage("Server group limit reached.");
@@ -504,6 +526,7 @@ final class GroupRegistry {
             return;
         }
         long now = System.currentTimeMillis();
+        pruneCreateCooldown(now);
         Long last = createCooldown.get(creator.getUniqueId());
         if (last != null && now - last < CREATE_COOLDOWN_MS) {
             creator.sendMessage("Please wait before creating another group.");
@@ -515,15 +538,25 @@ final class GroupRegistry {
         createCooldown.put(creator.getUniqueId(), now);
         g.members.put(creator.getUniqueId(), creator.getName());
         groups.put(id, g);
+        if (!save("create")) {
+            groups.remove(id);
+            createCooldown.remove(creator.getUniqueId());
+            creator.sendMessage("Group data could not be saved; creation aborted.");
+            return;
+        }
         log("create | creator=" + creator.getName() + " | " + g);
 
         List<UUID> sent = deliverInvites(g, creator, payload.members());
         log("create | invites sent=" + sent.size() + " | " + g);
-        save("create");
+        if (!sent.isEmpty() && !save("invite")) {
+            creator.sendMessage("Group data could not be saved; invite state was not committed.");
+            return;
+        }
         broadcastSync(g);
     }
 
     static synchronized void rename(Player actor, GroupInbound.Rename payload) {
+        if (rejectIfReadOnly(actor)) return;
         Group g = byId(payload == null ? null : payload.groupId());
         if (g == null) {
             log("rename ignored | unknown group");
@@ -533,9 +566,14 @@ final class GroupRegistry {
             log("rename denied | not a member | actor=" + name(actor));
             return;
         }
+        String oldName = g.name();
         g.name = GroupWire.clamp(payload.name(), GroupWire.MAX_NAME).trim();
+        if (!save("rename")) {
+            g.name = oldName;
+            if (actor != null) actor.sendMessage("Group data could not be saved; rename aborted.");
+            return;
+        }
         log("rename | actor=" + name(actor) + " | " + g);
-        save("rename");
         broadcastSync(g);
         for (UUID uuid : g.memberIds()) {
             Player p = online(uuid);
@@ -553,6 +591,7 @@ final class GroupRegistry {
      * 给操作者，群与其状态都不动。
      */
     static synchronized void invite(Player actor, GroupInbound.Invite payload) {
+        if (rejectIfReadOnly(actor)) return;
         Group g = byId(payload == null ? null : payload.groupId());
         if (g == null) {
             log("invite ignored | unknown group");
@@ -570,8 +609,8 @@ final class GroupRegistry {
         List<UUID> sent = deliverInvites(g, actor, payload.members());
         if (sent.isEmpty()) {
             log("invite no-op | actor=" + name(actor) + " | " + g);
-        } else {
-            save("invite");
+        } else if (!save("invite")) {
+            if (actor != null) actor.sendMessage("Group data could not be saved; invite state was not committed.");
         }
     }
 
@@ -586,6 +625,7 @@ final class GroupRegistry {
         if (player == null || payload == null) {
             return;
         }
+        if (rejectIfReadOnly(player)) return;
         Group g = byId(payload.groupId());
         if (g == null) {
             log("invite_respond ignored | unknown group | group=" + payload.groupId());
@@ -614,6 +654,7 @@ final class GroupRegistry {
                 + " | group=" + g.id() + " | accept=" + payload.accept());
             return;
         }
+        Long previousExpiry = expiry == null ? null : expiry.get(me);
         if (expiry != null) expiry.remove(me);
         String inviterName = nameOf(g.creator(), "");
         Player creator = g.creator() == null ? null : online(g.creator());
@@ -621,7 +662,9 @@ final class GroupRegistry {
         if (!payload.accept()) {
             log("invite declined | player=" + name(player) + " | group=" + g.id()
                 + " | pending=" + pending.size());
-            save("invite_decline");
+            if (!save("invite_decline")) {
+                return;
+            }
             if (creator != null) {
                 sendInviteEvent(creator, g, INVITE_DECLINED, inviterName, player.getName());
             }
@@ -634,8 +677,14 @@ final class GroupRegistry {
             return;
         }
         g.members.put(me, player.getName());
+        if (!save("invite_accept")) {
+            g.members.remove(me);
+            if (pending != null) pending.add(me);
+            if (expiry != null && previousExpiry != null) expiry.put(me, previousExpiry);
+            player.sendMessage("Group data could not be saved; invite was not accepted.");
+            return;
+        }
         log("invite accepted | player=" + name(player) + " | " + g);
-        save("invite_accept");
         broadcastSync(g);
         // 给加入者自己一条「你已被加入群聊 xxx」（复用既有 KIND_INVITED 路径）
         sendEvent(player, g, KIND_INVITED, g.name());
@@ -645,6 +694,7 @@ final class GroupRegistry {
     }
 
     static synchronized void kick(Player actor, GroupInbound.Kick payload) {
+        if (rejectIfReadOnly(actor)) return;
         Group g = byId(payload == null ? null : payload.groupId());
         if (g == null) {
             log("kick ignored | unknown group");
@@ -664,25 +714,38 @@ final class GroupRegistry {
             log("kick denied | target is creator | " + g);
             return;
         }
+        String targetName = g.members.get(target);
         g.members.remove(target);
+        boolean empty = g.members.isEmpty();
+        LinkedHashSet<UUID> savedPending = empty ? pendingInvites.get(g.id()) : null;
+        Map<UUID, Long> savedExpiry = empty ? pendingInviteAt.get(g.id()) : null;
+        if (empty) {
+            groups.remove(g.id());
+            pendingInvites.remove(g.id());
+            pendingInviteAt.remove(g.id());
+        }
+        if (!save(empty ? "kick_empty" : "kick")) {
+            g.members.put(target, targetName);
+            if (empty) groups.put(g.id(), g);
+            if (savedPending != null) pendingInvites.put(g.id(), savedPending);
+            if (savedExpiry != null) pendingInviteAt.put(g.id(), savedExpiry);
+            actor.sendMessage("Group data could not be saved; kick aborted.");
+            return;
+        }
         log("kick | actor=" + name(actor) + " | target=" + target + " | " + g);
         Player kicked = online(target);
         if (kicked != null) {
             sendEvent(kicked, g, KIND_KICKED, g.name());
         }
-        if (g.members.isEmpty()) {
-            groups.remove(g.id());
-            pendingInvites.remove(g.id());
-            pendingInviteAt.remove(g.id());
-            save("kick_empty");
+        if (empty) {
             log("kick -> group empty, removed | " + g.id());
             return;
         }
-        save("kick");
         broadcastSync(g);
     }
 
     static synchronized void leave(Player actor, GroupInbound.Leave payload) {
+        if (rejectIfReadOnly(actor)) return;
         Group g = byId(payload == null ? null : payload.groupId());
         if (g == null || actor == null) {
             return;
@@ -695,22 +758,35 @@ final class GroupRegistry {
             log("leave denied | owner must transfer or disband | actor=" + name(actor) + " | " + g);
             return;
         }
+        String memberName = g.members.get(actor.getUniqueId());
         g.members.remove(actor.getUniqueId());
-        log("leave | actor=" + name(actor) + " | " + g);
-        sendEvent(actor, g, KIND_LEFT, g.name());
-        if (g.members.isEmpty()) {
+        boolean empty = g.members.isEmpty();
+        LinkedHashSet<UUID> savedPending = empty ? pendingInvites.get(g.id()) : null;
+        Map<UUID, Long> savedExpiry = empty ? pendingInviteAt.get(g.id()) : null;
+        if (empty) {
             groups.remove(g.id());
             pendingInvites.remove(g.id());
             pendingInviteAt.remove(g.id());
-            save("leave_empty");
+        }
+        if (!save(empty ? "leave_empty" : "leave")) {
+            g.members.put(actor.getUniqueId(), memberName);
+            if (empty) groups.put(g.id(), g);
+            if (savedPending != null) pendingInvites.put(g.id(), savedPending);
+            if (savedExpiry != null) pendingInviteAt.put(g.id(), savedExpiry);
+            actor.sendMessage("Group data could not be saved; leave aborted.");
+            return;
+        }
+        log("leave | actor=" + name(actor) + " | " + g);
+        sendEvent(actor, g, KIND_LEFT, g.name());
+        if (empty) {
             log("leave -> group empty, removed | " + g.id());
             return;
         }
-        save("leave");
         broadcastSync(g);
     }
 
     static synchronized void disband(Player actor, GroupInbound.Disband payload) {
+        if (rejectIfReadOnly(actor)) return;
         Group g = byId(payload == null ? null : payload.groupId());
         if (g == null) {
             log("disband ignored | unknown group");
@@ -728,7 +804,11 @@ final class GroupRegistry {
         groups.remove(g.id());
         pendingInvites.remove(g.id());
         pendingInviteAt.remove(g.id());
-        save("disband");
+        if (!save("disband")) {
+            groups.put(g.id(), g);
+            actor.sendMessage("Group data could not be saved; disband aborted.");
+            return;
+        }
         log("disband | actor=" + name(actor) + " | " + g);
         for (UUID uuid : g.memberIds()) {
             Player p = online(uuid);
@@ -739,6 +819,7 @@ final class GroupRegistry {
     }
 
     static synchronized void transfer(Player actor, GroupInbound.Transfer payload) {
+        if (rejectIfReadOnly(actor)) return;
         Group g = byId(payload == null ? null : payload.groupId());
         if (g == null || actor == null) return;
         if (g.creator() == null || !g.creator().equals(actor.getUniqueId())) {
@@ -750,11 +831,18 @@ final class GroupRegistry {
             actor.sendMessage("Transfer failed: target must be a current member.");
             return;
         }
+        UUID oldCreator = g.creator();
+        long oldOwnerSeen = g.ownerLastSeen();
         g.creator = target;
         g.ownerLastSeen = System.currentTimeMillis();
         pendingInvites.remove(g.id());
         pendingInviteAt.remove(g.id());
-        save("transfer");
+        if (!save("transfer")) {
+            g.creator = oldCreator;
+            g.ownerLastSeen = oldOwnerSeen;
+            actor.sendMessage("Group data could not be saved; transfer aborted.");
+            return;
+        }
         log("transfer | actor=" + name(actor) + " | target=" + target + " | " + g);
         broadcastSync(g);
     }
@@ -789,13 +877,19 @@ final class GroupRegistry {
             groups.remove(g.id());
             pendingInvites.remove(g.id());
             pendingInviteAt.remove(g.id());
+        }
+        if (!removed.isEmpty() && !save("cleanup")) {
+            for (Group g : removed) groups.put(g.id(), g);
+            log("cleanup aborted | group store save failed");
+            return 0;
+        }
+        for (Group g : removed) {
             for (UUID uuid : g.memberIds()) {
                 Player p = online(uuid);
                 if (p != null) sendEvent(p, g, KIND_DISBANDED, g.name());
             }
             log("cleanup | disband inactive group | " + g);
         }
-        if (!removed.isEmpty()) save("cleanup");
         return removed.size();
     }
 

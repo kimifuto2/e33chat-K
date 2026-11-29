@@ -11,10 +11,12 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -166,6 +168,7 @@ final class GroupStore {
             snap.damaged = true;
             return snap;
         }
+        Set<UUID> seenGroups = new HashSet<>();
         for (Object item : groupList) {
             Map<String, Object> groupMap = asMap(item);
             if (groupMap != null && (groupMap.get("createdAt") == null
@@ -174,7 +177,12 @@ final class GroupStore {
             }
             GroupRead read = readGroup(groupMap);
             if (read.group != null) {
-                snap.groups.add(read.group);
+                if (!seenGroups.add(read.group.id())) {
+                    // 重复群 ID：保留第一条，后续记录不再覆盖，原文件进入只读。
+                    snap.damaged = true;
+                } else {
+                    snap.groups.add(read.group);
+                }
             }
             if (read.damaged) {
                 snap.damaged = true;
@@ -275,6 +283,7 @@ final class GroupStore {
             snap.damaged = true;
             return;
         }
+        Set<UUID> seenPendingGroups = new HashSet<>();
         for (Object item : list) {
             Map<String, Object> map = asMap(item);
             if (map == null) {
@@ -283,6 +292,10 @@ final class GroupStore {
             }
             UUID groupId = parseUuid(asString(map.get("group")));
             if (groupId == null) {
+                snap.damaged = true;
+                continue;
+            }
+            if (!seenPendingGroups.add(groupId) || snap.pending.containsKey(groupId)) {
                 snap.damaged = true;
                 continue;
             }
@@ -317,7 +330,11 @@ final class GroupStore {
                     snap.damaged = true;
                     continue;
                 }
-                players.add(playerId);
+                if (!players.add(playerId)) {
+                    // 同一邀请记录里重复玩家：保留第一条到期时间，并标记只读。
+                    snap.damaged = true;
+                    continue;
+                }
                 expiry.put(playerId, expiresAt);
             }
             if (!players.isEmpty()) {

@@ -25,7 +25,8 @@
 
 **群聊持久化审查修补**
 - Paper：save() 在只读状态直接跳过，损坏文件停服时不会被空内存覆盖；迁移保存移到 pending 邀请恢复之后。
-- Paper：缺少 `groups` 数组、空白文件、坏成员项、坏 `pendingInvites` 结构与无效 creator 一律标记 damaged 并进入只读，避免停服保存抹掉原数据；`createdAt/ownerLastSeen/expiresAt` 严格校验，坏时间戳/超远未来值不再静默回退；缺少 ownerLastSeen 的旧群按迁移时刻处理，不会按 createdAt 立即解散。
+- Paper：缺少 `groups` 数组、空白文件、坏成员项、坏 `pendingInvites` 结构、重复群/重复邀请/无效 creator 一律标记 damaged 并进入只读；`createdAt/ownerLastSeen/expiresAt` 严格校验，坏时间戳/超远未来值不再静默回退；缺少 ownerLastSeen 的旧群按迁移时刻处理，不会按 createdAt 立即解散。
+- 只读或保存失败时，Fabric/Paper 的创建/改名/邀请/接受/踢人/退出/解散/转让等变更会拒绝或回滚，不再向客户端广播“成功”；建群冷却表在创建时清理过期项。
 - Paper：pending 邀请落盘 `expiresAt`；加载/登录补发时清理过期邀请，重启不再重置 TTL；旧 UUID 字符串格式一次性迁移。
 - Fabric：停服改为先保存再清空，确保 ownerLastSeen 落盘；坏群项/坏成员项/无效 creator/坏时间戳标记只读；只读状态跳过自动解散。
 - 同步更新 README / README_EN / JavaDoc 的群聊权限与 Paper 支持说明。

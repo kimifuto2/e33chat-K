@@ -277,6 +277,11 @@ public final class GroupRegistry {
                         g.creator = null;
                         persistenceReadOnly = true;
                     }
+                    if (groups.containsKey(id)) {
+                        log("warn | duplicate group id | id=" + id);
+                        persistenceReadOnly = true;
+                        continue;
+                    }
                     groups.put(id, g);
                 } catch (Throwable t) {
                     // 单条损坏：记录 ID 并进入只读，避免后续保存把原文件覆盖成“只剩好群”。
@@ -304,8 +309,9 @@ public final class GroupRegistry {
         }
     }
 
-    private static synchronized void saveToDisk() {
-        if (storePath == null || persistenceReadOnly) return;
+    private static synchronized boolean saveToDisk() {
+        if (storePath == null) return true;
+        if (persistenceReadOnly) return false;
         try {
             List<Map<String, Object>> list = new ArrayList<>();
             for (Group g : groups.values()) {
@@ -332,7 +338,7 @@ public final class GroupRegistry {
             if (json.getBytes(StandardCharsets.UTF_8).length > MAX_FILE_BYTES) {
                 log("save skipped | serialized group store exceeds " + MAX_FILE_BYTES + " bytes");
                 persistenceReadOnly = true;
-                return;
+                return false;
             }
             Files.createDirectories(storePath.getParent());
             Path tmp = storePath.resolveSibling(storePath.getFileName() + ".tmp");
@@ -348,9 +354,31 @@ public final class GroupRegistry {
             } catch (AtomicMoveNotSupportedException e) {
                 Files.move(tmp, storePath, StandardCopyOption.REPLACE_EXISTING);
             }
+            return true;
         } catch (IOException | RuntimeException t) {
-            log("save failed | file=" + storePath + " | " + t);
+            log("save failed; entering read-only | file=" + storePath + " | " + t);
+            persistenceReadOnly = true;
+            return false;
         }
+    }
+
+    /** 配置了文件但已只读时，拒绝所有持久化变更；纯内存模式仍可正常使用。 */
+    private static boolean rejectIfReadOnly(ServerPlayerEntity actor) {
+        if (!persistenceReadOnly) return false;
+        log("operation denied | group store is read-only | actor=" + name(actor));
+        notifyReadOnly(actor);
+        return true;
+    }
+
+    private static void notifyReadOnly(ServerPlayerEntity actor) {
+        if (actor != null) {
+            actor.sendMessage(net.minecraft.text.Text.translatable("e33chat.group.read_only"), false);
+        }
+    }
+
+    /** 清理过期的建群冷却项，避免长期运行时 Map 持续累积。 */
+    private static void pruneCreateCooldown(long now) {
+        createCooldown.entrySet().removeIf(e -> now - e.getValue() >= CREATE_COOLDOWN_MS);
     }
 
     // ===== 查询 =====
@@ -495,6 +523,7 @@ public final class GroupRegistry {
     public static synchronized void create(MinecraftServer server, ServerPlayerEntity creator,
                                            GroupCreatePayload payload) {
         if (server == null || creator == null || payload == null) return;
+        if (rejectIfReadOnly(creator)) return;
         if (groups.size() >= MAX_GROUPS) {
             creator.sendMessage(net.minecraft.text.Text.translatable("e33chat.group.create_limit"), false);
             log("create denied | global limit reached | groups=" + groups.size());
@@ -510,6 +539,7 @@ public final class GroupRegistry {
             return;
         }
         long now = System.currentTimeMillis();
+        pruneCreateCooldown(now);
         Long lastCreate = createCooldown.get(creator.getUuid());
         if (lastCreate != null && now - lastCreate < CREATE_COOLDOWN_MS) {
             creator.sendMessage(net.minecraft.text.Text.translatable("e33chat.group.create_cooldown"), false);
@@ -522,7 +552,13 @@ public final class GroupRegistry {
         createCooldown.put(creator.getUuid(), now);
         g.members.put(creator.getUuid(), creator.getName().getString());
         groups.put(id, g);
-        saveToDisk();
+        if (!saveToDisk()) {
+            groups.remove(id);
+            createCooldown.remove(creator.getUuid());
+            notifyReadOnly(creator);
+            log("create aborted | group store save failed");
+            return;
+        }
         log("create | creator=" + creator.getName().getString() + " | " + g);
 
         List<UUID> sent = deliverInvites(server, g, creator, payload.members());
@@ -532,14 +568,21 @@ public final class GroupRegistry {
 
     public static synchronized void rename(MinecraftServer server, ServerPlayerEntity actor,
                                            GroupRenamePayload payload) {
+        if (rejectIfReadOnly(actor)) return;
         Group g = byId(payload == null ? null : payload.groupId());
         if (g == null) { log("rename ignored | unknown group"); return; }
         if (actor == null || !g.hasMember(actor.getUuid())) {
             log("rename denied | not a member | actor=" + name(actor));
             return;
         }
+        String oldName = g.name;
         g.name = GroupWire.clamp(payload.name(), GroupWire.MAX_NAME).trim();
-        saveToDisk();
+        if (!saveToDisk()) {
+            g.name = oldName;
+            notifyReadOnly(actor);
+            log("rename aborted | group store save failed");
+            return;
+        }
         log("rename | actor=" + name(actor) + " | " + g);
         broadcastSync(server, g);
         for (UUID uuid : g.members.keySet()) {
@@ -557,6 +600,7 @@ public final class GroupRegistry {
      */
     public static synchronized void invite(MinecraftServer server, ServerPlayerEntity actor,
                                             GroupInvitePayload payload) {
+        if (rejectIfReadOnly(actor)) return;
         Group g = byId(payload == null ? null : payload.groupId());
         if (g == null) { log("invite ignored | unknown group"); return; }
         if (actor == null || !g.hasMember(actor.getUuid())) {
@@ -582,6 +626,7 @@ public final class GroupRegistry {
     public static synchronized void respondInvite(MinecraftServer server, ServerPlayerEntity player,
                                                    GroupInviteRespondPayload payload) {
         if (server == null || player == null || payload == null) return;
+        if (rejectIfReadOnly(player)) return;
         Group g = byId(payload.groupId());
         if (g == null) { log("invite_respond ignored | unknown group | " + payload); return; }
         UUID me = player.getUuid();
@@ -603,6 +648,7 @@ public final class GroupRegistry {
             log("invite_respond ignored | not invited | player=" + name(player) + " | " + payload);
             return;
         }
+        Long previousExpiry = expiry == null ? null : expiry.get(me);
         if (expiry != null) expiry.remove(me);
         String inviterName = nameOf(server, g.creator, "");
         ServerPlayerEntity creator = g.creator == null ? null
@@ -623,7 +669,14 @@ public final class GroupRegistry {
             return;
         }
         g.members.put(me, player.getName().getString());
-        saveToDisk();
+        if (!saveToDisk()) {
+            g.members.remove(me);
+            if (pending != null) pending.add(me);
+            if (expiry != null && previousExpiry != null) expiry.put(me, previousExpiry);
+            notifyReadOnly(player);
+            log("invite accept aborted | group store save failed");
+            return;
+        }
         log("invite accepted | player=" + name(player) + " | " + g);
         broadcastSync(server, g);
         // 给加入者自己一条「你已被加入群聊 xxx」（复用既有 KIND_INVITED 路径）
@@ -636,6 +689,7 @@ public final class GroupRegistry {
 
     public static synchronized void kick(MinecraftServer server, ServerPlayerEntity actor,
                                           GroupKickPayload payload) {
+        if (rejectIfReadOnly(actor)) return;
         Group g = byId(payload == null ? null : payload.groupId());
         if (g == null) { log("kick ignored | unknown group"); return; }
         if (actor == null || g.creator == null || !g.creator.equals(actor.getUuid())) {
@@ -649,16 +703,29 @@ public final class GroupRegistry {
             log("kick denied | target is creator | " + g);
             return;
         }
+        String targetName = g.members.get(target);
         g.members.remove(target);
-        saveToDisk();
-        log("kick | actor=" + name(actor) + " | target=" + target + " | " + g);
-        ServerPlayerEntity kicked = server.getPlayerManager().getPlayer(target);
-        if (kicked != null) sendEvent(kicked, g, GroupEventPayload.KIND_KICKED, g.name);
-        if (g.members.isEmpty()) {
+        boolean empty = g.members.isEmpty();
+        LinkedHashSet<UUID> savedPending = empty ? pendingInvites.get(g.id) : null;
+        Map<UUID, Long> savedExpiry = empty ? pendingInviteAt.get(g.id) : null;
+        if (empty) {
             groups.remove(g.id);
             pendingInvites.remove(g.id);
             pendingInviteAt.remove(g.id);
-            saveToDisk();
+        }
+        if (!saveToDisk()) {
+            g.members.put(target, targetName);
+            if (empty) groups.put(g.id, g);
+            if (savedPending != null) pendingInvites.put(g.id, savedPending);
+            if (savedExpiry != null) pendingInviteAt.put(g.id, savedExpiry);
+            notifyReadOnly(actor);
+            log("kick aborted | group store save failed");
+            return;
+        }
+        log("kick | actor=" + name(actor) + " | target=" + target + " | " + g);
+        ServerPlayerEntity kicked = server.getPlayerManager().getPlayer(target);
+        if (kicked != null) sendEvent(kicked, g, GroupEventPayload.KIND_KICKED, g.name);
+        if (empty) {
             log("kick -> group empty, removed | " + g.id);
             return;
         }
@@ -667,6 +734,7 @@ public final class GroupRegistry {
 
     public static synchronized void leave(MinecraftServer server, ServerPlayerEntity actor,
                                            GroupLeavePayload payload) {
+        if (rejectIfReadOnly(actor)) return;
         Group g = byId(payload == null ? null : payload.groupId());
         if (g == null || actor == null) return;
         if (!g.hasMember(actor.getUuid())) return;
@@ -675,23 +743,37 @@ public final class GroupRegistry {
             actor.sendMessage(net.minecraft.text.Text.translatable("e33chat.group.owner_must_transfer"), false);
             return;
         }
+        String memberName = g.members.get(actor.getUuid());
         g.members.remove(actor.getUuid());
-        log("leave | actor=" + name(actor) + " | " + g);
-        sendEvent(actor, g, GroupEventPayload.KIND_LEFT, g.name);
-        if (g.members.isEmpty()) {
+        boolean empty = g.members.isEmpty();
+        LinkedHashSet<UUID> savedPending = empty ? pendingInvites.get(g.id) : null;
+        Map<UUID, Long> savedExpiry = empty ? pendingInviteAt.get(g.id) : null;
+        if (empty) {
             groups.remove(g.id);
             pendingInvites.remove(g.id);
             pendingInviteAt.remove(g.id);
-            saveToDisk();
+        }
+        if (!saveToDisk()) {
+            g.members.put(actor.getUuid(), memberName);
+            if (empty) groups.put(g.id, g);
+            if (savedPending != null) pendingInvites.put(g.id, savedPending);
+            if (savedExpiry != null) pendingInviteAt.put(g.id, savedExpiry);
+            notifyReadOnly(actor);
+            log("leave aborted | group store save failed");
+            return;
+        }
+        log("leave | actor=" + name(actor) + " | " + g);
+        sendEvent(actor, g, GroupEventPayload.KIND_LEFT, g.name);
+        if (empty) {
             log("leave -> group empty, removed | " + g.id);
             return;
         }
-        saveToDisk();
         broadcastSync(server, g);
     }
 
     public static synchronized void disband(MinecraftServer server, ServerPlayerEntity actor,
                                              GroupDisbandPayload payload) {
+        if (rejectIfReadOnly(actor)) return;
         Group g = byId(payload == null ? null : payload.groupId());
         if (g == null) { log("disband ignored | unknown group"); return; }
         if (actor == null || !g.hasMember(actor.getUuid())) {
@@ -706,7 +788,12 @@ public final class GroupRegistry {
         groups.remove(g.id);
         pendingInvites.remove(g.id);
         pendingInviteAt.remove(g.id);
-        saveToDisk();
+        if (!saveToDisk()) {
+            groups.put(g.id, g);
+            notifyReadOnly(actor);
+            log("disband aborted | group store save failed");
+            return;
+        }
         log("disband | actor=" + name(actor) + " | " + g);
         for (UUID uuid : g.members.keySet()) {
             ServerPlayerEntity p = server.getPlayerManager().getPlayer(uuid);
@@ -717,6 +804,7 @@ public final class GroupRegistry {
     /** 群主主动转让群主；原群主保留成员身份并降为普通成员。 */
     public static synchronized void transfer(MinecraftServer server, ServerPlayerEntity actor,
                                               GroupTransferPayload payload) {
+        if (rejectIfReadOnly(actor)) return;
         Group g = byId(payload == null ? null : payload.groupId());
         if (g == null || actor == null) return;
         if (g.creator == null || !g.creator.equals(actor.getUuid())) {
@@ -730,11 +818,19 @@ public final class GroupRegistry {
             actor.sendMessage(net.minecraft.text.Text.translatable("e33chat.group.transfer_denied"), true);
             return;
         }
+        UUID oldCreator = g.creator;
+        long oldOwnerSeen = g.ownerLastSeen;
         g.creator = target;
         g.ownerLastSeen = System.currentTimeMillis();
         pendingInvites.remove(g.id);
         pendingInviteAt.remove(g.id);
-        saveToDisk();
+        if (!saveToDisk()) {
+            g.creator = oldCreator;
+            g.ownerLastSeen = oldOwnerSeen;
+            notifyReadOnly(actor);
+            log("transfer aborted | group store save failed");
+            return;
+        }
         log("transfer | actor=" + name(actor) + " | target=" + target + " | " + g);
         broadcastSync(server, g);
         ServerPlayerEntity oldOwner = server.getPlayerManager().getPlayer(actor.getUuid());
@@ -779,13 +875,19 @@ public final class GroupRegistry {
             groups.remove(g.id);
             pendingInvites.remove(g.id);
             pendingInviteAt.remove(g.id);
+        }
+        if (!removed.isEmpty() && !saveToDisk()) {
+            for (Group g : removed) groups.put(g.id, g);
+            log("cleanup aborted | group store save failed");
+            return 0;
+        }
+        for (Group g : removed) {
             for (UUID uuid : g.members.keySet()) {
                 ServerPlayerEntity p = server.getPlayerManager().getPlayer(uuid);
                 if (p != null) sendEvent(p, g, GroupEventPayload.KIND_DISBANDED, g.name);
             }
             log("cleanup | disband inactive group | " + g);
         }
-        if (!removed.isEmpty()) saveToDisk();
         return removed.size();
     }
 
@@ -796,7 +898,10 @@ public final class GroupRegistry {
         groups.remove(g.id);
         pendingInvites.remove(g.id);
         pendingInviteAt.remove(g.id);
-        saveToDisk();
+        if (!saveToDisk()) {
+            groups.put(g.id, g);
+            return false;
+        }
         if (server != null) {
             for (UUID uuid : g.members.keySet()) {
                 ServerPlayerEntity p = server.getPlayerManager().getPlayer(uuid);

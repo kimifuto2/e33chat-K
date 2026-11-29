@@ -337,6 +337,7 @@
   "e33chat.group.create_limit": "服务器群聊数量已达上限。",
   "e33chat.group.create_limit_player": "你创建的群聊数量已达上限。",
   "e33chat.group.create_cooldown": "创建群聊过于频繁，请稍后再试。",
+  "e33chat.group.read_only": "群聊数据处于只读保护状态，请管理员检查 serverconfig/e33chat-groups.json。",
   "e33chat.group.disabled": "群聊已在设置中关闭",
   "e33chat.group.done": "完成",
   "e33chat.group.cancel": "取消",
