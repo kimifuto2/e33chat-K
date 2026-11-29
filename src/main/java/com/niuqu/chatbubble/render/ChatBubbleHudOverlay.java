@@ -118,8 +118,11 @@ public class ChatBubbleHudOverlay {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.options == null) return;
         if (mc.currentScreen instanceof ChatBubbleScreen screen) {
-            // Spatial 模式已把横幅画进屏幕纹理（随 3D 平面缩放），这里不能再画一次。
-            if (screen.isSpatialRendering()) return;
+            // Spatial 模式已把横幅画进屏幕纹理；查看器则反过来必须在这里以平面全屏绘制。
+            if (screen.isSpatialRendering()) {
+                if (screen.isImageViewerVisible()) screen.renderSpatialImageViewer(g);
+                return;
+            }
             MentionNotificationBanner.INSTANCE.render(g,
                 mc.getWindow().getScaledWidth(),
                 mc.getWindow().getScaledHeight(),
