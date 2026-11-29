@@ -212,6 +212,7 @@ E33Chat rebuilds the "who said this" layer of the chat HUD, aiming to tell playe
 | No Chat Reports and similar no-report plugins | Auto-compatible since 2.1.0, no config needed |
 | CustomSkinLoader | Shows offline players' heads once installed |
 | ModernUI | Bounds-safe underlines / click regions on clickable text |
+| Spatial GUI | Optional 3D screen support: the chat screen is registered for Spatial GUI automatically (reflection-only, respects `disabledScreens`); panel defaults to 400×438 and can be resized in the Spatial GUI config section. |
 | Quark and similar item sharing | Item icons in system messages render correctly |
 | ChatHeads, ChatAnimation | Work by default (the vanilla chat box keeps rendering, just shifted up clear of the HUD icon) |
 | Nickname plugins | Partially supported, see [FAQ](#faq) |
