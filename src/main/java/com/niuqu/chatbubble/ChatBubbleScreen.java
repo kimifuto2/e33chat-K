@@ -31,6 +31,7 @@ import com.niuqu.chatbubble.store.GroupStore;
 import com.niuqu.chatbubble.ui.EmoteStore;
 import com.niuqu.chatbubble.ui.ImageMessageComposer;
 import com.niuqu.chatbubble.ui.ImageViewerOverlay;
+import com.niuqu.chatbubble.ui.ImageViewerScreen;
 import com.niuqu.chatbubble.image.BracketCodec;
 import com.niuqu.chatbubble.image.ImageBatchUploader;
 import com.niuqu.chatbubble.image.ImageMessageClient;
@@ -2491,7 +2492,10 @@ quickChatInput.setVisible(true);
         if (button == 0) {
             ImageHit ih = imageAt(mouseX, mouseY);
             if (ih != null) {
-                if (doubleClick) imageViewer.open(ih.url(), false, ih.emote());
+                if (doubleClick) {
+                    Minecraft mc = Minecraft.getInstance();
+                    mc.gui.setScreen(new ImageViewerScreen(this, ih.url(), ih.emote()));
+                }
                 return true;
             }
         }
