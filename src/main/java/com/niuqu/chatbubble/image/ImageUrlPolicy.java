@@ -24,10 +24,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * URL safety and bounded HTTP body reading for chat-sourced images.
@@ -47,6 +51,8 @@ public final class ImageUrlPolicy {
     private static final int MAX_REDIRECTS = 5;
     private static final int MAX_HEADER_BYTES = 64 * 1024;
     private static final int MAX_LINE_BYTES = 8 * 1024;
+    /** Chunked bodies may legitimately use many chunks, but not one byte per chunk. */
+    private static final int MAX_CHUNKS = 64 * 1024;
     private static final SSLSocketFactory SSL_FACTORY;
     private static final ScheduledExecutorService DEADLINE_CLOSER =
         Executors.newSingleThreadScheduledExecutor(r -> {
@@ -54,6 +60,12 @@ public final class ImageUrlPolicy {
             t.setDaemon(true);
             return t;
         });
+    /** DNS is a blocking native call; run it off the image worker pool with a timeout. */
+    private static final ExecutorService DNS_EXEC = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(r, "e33chat-image-dns");
+        t.setDaemon(true);
+        return t;
+    });
 
     static {
         try {
@@ -117,12 +129,13 @@ public final class ImageUrlPolicy {
     }
 
     /** Resolve, validate every address, and return the pinned address used for the connection. */
-    private static InetAddress verifyResolvedHost(URI uri) throws IOException {
+    private static InetAddress verifyResolvedHost(URI uri, long deadlineNanos) throws IOException {
         if (!isHttpUri(uri) || !isSafeHostLiteral(uri.getHost())) {
             throw new IOException("blocked image URL host");
         }
+        Future<InetAddress[]> lookup = DNS_EXEC.submit(() -> InetAddress.getAllByName(uri.getHost()));
         try {
-            InetAddress[] addresses = InetAddress.getAllByName(uri.getHost());
+            InetAddress[] addresses = lookup.get(remainingMillis(deadlineNanos, 120_000), TimeUnit.MILLISECONDS);
             if (addresses.length == 0) throw new IOException("image URL resolved to no address");
             for (InetAddress address : addresses) {
                 if (!isPublicAddress(address)) {
@@ -130,8 +143,19 @@ public final class ImageUrlPolicy {
                 }
             }
             return addresses[0];
-        } catch (UnknownHostException e) {
-            throw new IOException("unknown image URL host", e);
+        } catch (TimeoutException e) {
+            lookup.cancel(true);
+            throw new SocketTimeoutException("image DNS deadline exceeded");
+        } catch (InterruptedException e) {
+            lookup.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new IOException("image DNS interrupted", e);
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof UnknownHostException) {
+                throw new IOException("unknown image URL host", cause);
+            }
+            throw new IOException("image DNS resolution failed", cause);
         }
     }
 
@@ -189,7 +213,7 @@ public final class ImageUrlPolicy {
         URI uri = URI.create(url);
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             ensureTime(deadlineNanos);
-            InetAddress pinned = verifyResolvedHost(uri);
+            InetAddress pinned = verifyResolvedHost(uri, deadlineNanos);
             Response response = request(uri, pinned, maxBytes, deadlineNanos);
             if (response.status >= 300 && response.status < 400) {
                 String location = response.headers.get("location");
@@ -396,8 +420,10 @@ public final class ImageUrlPolicy {
         return out;
     }
 
-    private static byte[] readChunked(InputStream in, int maxBytes) throws IOException {
+    static byte[] readChunked(InputStream in, int maxBytes) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(maxBytes, 8192));
+        byte[] transfer = new byte[8192];
+        int chunks = 0;
         while (true) {
             String line = readLine(in);
             if (line == null) throw new EOFException("truncated image chunks");
@@ -411,9 +437,15 @@ public final class ImageUrlPolicy {
             }
             if (size < 0) throw new IOException("bad image chunk size");
             if (size == 0) return out.toByteArray();
+            if (++chunks > MAX_CHUNKS) throw new IOException("too many image chunks");
             if ((long) out.size() + size > maxBytes) throw new IOException("image body too large");
-            byte[] chunk = readExact(in, size, maxBytes);
-            out.write(chunk, 0, chunk.length);
+            int remaining = size;
+            while (remaining > 0) {
+                int n = in.read(transfer, 0, Math.min(transfer.length, remaining));
+                if (n == -1) throw new EOFException("truncated image chunk");
+                out.write(transfer, 0, n);
+                remaining -= n;
+            }
             String end = readLine(in);
             if (end == null || !end.isEmpty()) throw new IOException("bad image chunk terminator");
         }
