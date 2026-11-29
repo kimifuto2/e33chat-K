@@ -337,6 +337,7 @@
   "e33chat.group.create_limit": "The server group limit has been reached.",
   "e33chat.group.create_limit_player": "You have reached your group limit.",
   "e33chat.group.create_cooldown": "Please wait before creating another group.",
+  "e33chat.group.read_only": "Group data is read-only; ask an administrator to check serverconfig/e33chat-groups.json.",
   "e33chat.group.disabled": "Group chat is disabled in the settings",
   "e33chat.group.done": "Done",
   "e33chat.group.cancel": "Cancel",
