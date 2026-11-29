@@ -86,6 +86,8 @@ public final class GroupRegistry {
     public static final int MAX_GROUPS_PER_PLAYER = 20;
     public static final long CREATE_COOLDOWN_MS = 10_000L;
     public static final long OWNER_INACTIVE_MS = 60L * 24 * 60 * 60 * 1000;
+    /** 允许的服务器时钟偏差；超过该未来上限的群时间戳按损坏处理。 */
+    private static final long MAX_TIMESTAMP_FUTURE_MS = 24L * 60 * 60 * 1000;
     public static final long PENDING_INVITE_TTL_MS = 10L * 60 * 1000;
     private static final long MAX_FILE_BYTES = 4L * 1024 * 1024;
 
@@ -213,12 +215,21 @@ public final class GroupRegistry {
                     boolean missingTimestamp = createdObj == null || ownerObj == null;
                     Long createdParsed = parseTimestamp(createdObj);
                     Long ownerParsed = parseTimestamp(ownerObj);
-                    long createdAt = createdParsed != null ? createdParsed : System.currentTimeMillis();
-                    long ownerLastSeen = ownerParsed != null ? ownerParsed : createdAt;
+                    long nowMs = System.currentTimeMillis();
+                    long maxFuture = nowMs + MAX_TIMESTAMP_FUTURE_MS;
+                    long createdAt = createdParsed != null ? createdParsed : nowMs;
+                    // 旧格式没有最后登录时间：用迁移时刻，不能拿 createdAt 推断（否则老群会被立即解散）。
+                    long ownerLastSeen = ownerParsed != null ? ownerParsed : nowMs;
                     if ((createdObj != null && createdParsed == null)
                         || (ownerObj != null && ownerParsed == null)) {
                         log("warn | invalid timestamp | id=" + m.get("id")
                             + " | createdAt=" + createdObj + " | ownerLastSeen=" + ownerObj);
+                        persistenceReadOnly = true;
+                    }
+                    if ((createdParsed != null && createdParsed > maxFuture)
+                        || (ownerParsed != null && ownerParsed > maxFuture)) {
+                        log("warn | future timestamp | id=" + m.get("id")
+                            + " | createdAt=" + createdParsed + " | ownerLastSeen=" + ownerParsed);
                         persistenceReadOnly = true;
                     }
                     if (createdParsed != null && ownerParsed != null && ownerParsed < createdParsed) {
@@ -759,7 +770,8 @@ public final class GroupRegistry {
                 g.ownerLastSeen = now;
                 continue;
             }
-            if (g.ownerLastSeen > 0 && now - g.ownerLastSeen > OWNER_INACTIVE_MS) {
+            if (g.ownerLastSeen > 0 && g.ownerLastSeen <= now
+                && now - g.ownerLastSeen > OWNER_INACTIVE_MS) {
                 removed.add(g);
             }
         }

@@ -782,7 +782,8 @@ final class GroupRegistry {
             if (g.creator() == null) { log("warn | skip cleanup invalid creator | " + g.id()); continue; }
             Player online = online(g.creator());
             if (online != null) { g.ownerLastSeen = now; continue; }
-            if (g.ownerLastSeen > 0 && now - g.ownerLastSeen > OWNER_INACTIVE_MS) removed.add(g);
+            if (g.ownerLastSeen > 0 && g.ownerLastSeen <= now
+                && now - g.ownerLastSeen > OWNER_INACTIVE_MS) removed.add(g);
         }
         for (Group g : removed) {
             groups.remove(g.id());

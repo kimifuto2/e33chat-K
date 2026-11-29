@@ -378,9 +378,10 @@ JSON 结构与 Fabric 端**逐字段一致**（Fabric 的 `GroupRegistry.saveToD
 - 字符串按 Gson `disableHtmlEscaping` 的语义转义（`< > & = '` 不转义，只有引号/反斜杠/控制字符/
   U+2028/U+2029 转义），中文与 emoji 以 UTF-8 原样落盘；手改文件带不带 UTF-8 BOM 都能读。
 - 读取容错与 Fabric 一致：单个群/成员项坏掉、缺少 `groups` 数组、空白文件、无效 creator、
-  非法 `createdAt/ownerLastSeen` 都进入 **只读保护**（有效群仍可读/展示，但本进程不再写盘，
-  自动解散也会跳过），避免停服保存覆盖原文件；整个文件损坏只记 `store load failed` 并以空状态
-  启动（**不会覆盖**坏文件，方便运维手工修）。
+  非法或远超当前时间的 `createdAt/ownerLastSeen` 都进入 **只读保护**（有效群仍可读/展示，
+  但本进程不再写盘，自动解散也会跳过）；缺少 `ownerLastSeen` 的旧群按迁移时刻补齐，不按
+  `createdAt` 推断，避免老群被立即解散。整个文件损坏只记 `store load failed` 并以空状态启动
+  （**不会覆盖**坏文件，方便运维手工修）。
 - 新对象格式邀请的 `expiresAt` 必须存在、为正数，且不超过当前时间 24 小时（邀请 TTL 只有 10 分钟，
   留一天时钟容差）；缺失/非数字/非正数/超远未来值按损坏处理并进入只读，不会再被当作旧格式续期。
 

@@ -95,6 +95,8 @@ final class GroupStore {
     private static final int MAX_GROUPS = 4096;
     /** JSON 嵌套深度上限（坏文件防栈溢出）。 */
     private static final int MAX_DEPTH = 32;
+    /** 允许的服务器时钟偏差；超过该未来上限的群时间戳按损坏处理。 */
+    private static final long MAX_TIMESTAMP_FUTURE_MS = 24L * 60 * 60 * 1000;
 
     private final Path file;
 
@@ -216,11 +218,18 @@ final class GroupStore {
         Object ownerObj = map.get("ownerLastSeen");
         Long createdParsed = parseTimestamp(createdObj);
         Long ownerParsed = parseTimestamp(ownerObj);
-        long createdAt = createdParsed != null ? createdParsed : System.currentTimeMillis();
-        long ownerLastSeen = ownerParsed != null ? ownerParsed : createdAt;
+        long nowMs = System.currentTimeMillis();
+        long maxFuture = nowMs + MAX_TIMESTAMP_FUTURE_MS;
+        long createdAt = createdParsed != null ? createdParsed : nowMs;
+        // 旧格式没有最后登录时间：用迁移时刻，不能拿 createdAt 推断（否则老群会被立即解散）。
+        long ownerLastSeen = ownerParsed != null ? ownerParsed : nowMs;
         GroupRegistry.Group group = new GroupRegistry.Group(id, name, creator, createdAt, ownerLastSeen);
         boolean damaged = creator == null;
         if ((createdObj != null && createdParsed == null) || (ownerObj != null && ownerParsed == null)) {
+            damaged = true;
+        }
+        if ((createdParsed != null && createdParsed > maxFuture)
+            || (ownerParsed != null && ownerParsed > maxFuture)) {
             damaged = true;
         }
         if (createdParsed != null && ownerParsed != null && ownerParsed < createdParsed) {
