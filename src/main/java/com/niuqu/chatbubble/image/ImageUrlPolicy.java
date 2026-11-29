@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -69,14 +70,13 @@ public final class ImageUrlPolicy {
     /**
      * DNS is a blocking native call; run it off the image worker pool with a timeout.
      * A pool uses a synchronous queue, so a saturated resolver fails fast instead of
-     * accumulating an unbounded queue. A short burst only gets "resolver busy"; only a
-     * pool that has shown no activity for {@link #DNS_STUCK_NANOS} is replaced, and a
-     * retired pool stops counting against the budget once its threads terminate.
+     * accumulating an unbounded queue. A short burst only gets "resolver busy"; a pool
+     * is replaced only when one of its active lookups outlives that lookup's own request
+     * deadline. A retired pool stops counting against the budget once its threads exit.
      */
     private static final Object DNS_LOCK = new Object();
     private static final int DNS_THREADS = 2;
     private static final int MAX_RETIRED_DNS_POOLS = 7;
-    private static final long DNS_STUCK_NANOS = TimeUnit.SECONDS.toNanos(5);
     private static final List<DnsPool> RETIRED_DNS_POOLS = new ArrayList<>();
     private static volatile DnsPool dnsPool = new DnsPool(0);
     private static int dnsGeneration;
@@ -144,7 +144,8 @@ public final class ImageUrlPolicy {
 
     private static final class DnsPool {
         final ThreadPoolExecutor executor;
-        final AtomicLong lastActivityNanos = new AtomicLong(System.nanoTime());
+        final AtomicLong taskSeq = new AtomicLong();
+        final Map<Long, Long> activeDeadlines = new ConcurrentHashMap<>();
 
         DnsPool(int generation) {
             this.executor = new ThreadPoolExecutor(DNS_THREADS, DNS_THREADS, 0L, TimeUnit.MILLISECONDS,
@@ -155,27 +156,37 @@ public final class ImageUrlPolicy {
                 }, new ThreadPoolExecutor.AbortPolicy());
         }
 
-        Future<InetAddress[]> submit(String host) {
-            return executor.submit(() -> {
-                lastActivityNanos.set(System.nanoTime());
-                try {
-                    return InetAddress.getAllByName(host);
-                } finally {
-                    lastActivityNanos.set(System.nanoTime());
-                }
-            });
+        Future<InetAddress[]> submit(String host, long deadlineNanos) {
+            long taskId = taskSeq.incrementAndGet();
+            activeDeadlines.put(taskId, deadlineNanos);
+            try {
+                return executor.submit(() -> {
+                    try {
+                        return InetAddress.getAllByName(host);
+                    } finally {
+                        activeDeadlines.remove(taskId);
+                    }
+                });
+            } catch (RejectedExecutionException e) {
+                activeDeadlines.remove(taskId);
+                throw e;
+            }
         }
 
         boolean stuck(long nowNanos) {
-            return nowNanos - lastActivityNanos.get() >= DNS_STUCK_NANOS;
+            for (long deadline : activeDeadlines.values()) {
+                if (nowNanos - deadline >= 0) return true;
+            }
+            return false;
         }
     }
 
-    private static Future<InetAddress[]> submitDns(String host) throws IOException {
+    private static Future<InetAddress[]> submitDns(String host, long deadlineNanos) throws IOException {
+        ensureTime(deadlineNanos);
         for (int attempt = 0; attempt <= MAX_RETIRED_DNS_POOLS + 2; attempt++) {
             DnsPool pool = dnsPool;
             try {
-                return pool.submit(host);
+                return pool.submit(host, deadlineNanos);
             } catch (RejectedExecutionException e) {
                 synchronized (DNS_LOCK) {
                     if (dnsPool != pool) continue;
@@ -200,7 +211,7 @@ public final class ImageUrlPolicy {
         if (!isHttpUri(uri) || !isSafeHostLiteral(uri.getHost())) {
             throw new IOException("blocked image URL host");
         }
-        Future<InetAddress[]> lookup = submitDns(uri.getHost());
+        Future<InetAddress[]> lookup = submitDns(uri.getHost(), deadlineNanos);
         try {
             InetAddress[] addresses = lookup.get(remainingMillis(deadlineNanos, 120_000), TimeUnit.MILLISECONDS);
             if (addresses.length == 0) throw new IOException("image URL resolved to no address");
