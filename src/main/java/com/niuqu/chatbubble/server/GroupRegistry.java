@@ -255,6 +255,11 @@ public final class GroupRegistry {
                                     persistenceReadOnly = true;
                                     break;
                                 }
+                                if (g.members.containsKey(mid)) {
+                                    log("warn | duplicate member uuid | group=" + id + " | member=" + mid);
+                                    persistenceReadOnly = true;
+                                    continue;
+                                }
                                 g.members.put(mid, mname);
                             } catch (Throwable t) {
                                 log("warn | corrupt member record | group=" + id + " | " + t);
@@ -379,6 +384,21 @@ public final class GroupRegistry {
     /** 清理过期的建群冷却项，避免长期运行时 Map 持续累积。 */
     private static void pruneCreateCooldown(long now) {
         createCooldown.entrySet().removeIf(e -> now - e.getValue() >= CREATE_COOLDOWN_MS);
+    }
+
+    private static LinkedHashSet<UUID> snapshotPending(UUID groupId) {
+        LinkedHashSet<UUID> current = pendingInvites.get(groupId);
+        return current == null ? null : new LinkedHashSet<>(current);
+    }
+
+    private static Map<UUID, Long> snapshotInviteExpiry(UUID groupId) {
+        Map<UUID, Long> current = pendingInviteAt.get(groupId);
+        return current == null ? null : new LinkedHashMap<>(current);
+    }
+
+    private static void restorePending(UUID groupId, LinkedHashSet<UUID> pending, Map<UUID, Long> expiry) {
+        if (pending == null) pendingInvites.remove(groupId); else pendingInvites.put(groupId, pending);
+        if (expiry == null) pendingInviteAt.remove(groupId); else pendingInviteAt.put(groupId, expiry);
     }
 
     // ===== 查询 =====
@@ -785,11 +805,14 @@ public final class GroupRegistry {
             log("disband denied | actor is not creator | actor=" + name(actor) + " | " + g);
             return;
         }
+        LinkedHashSet<UUID> savedPending = snapshotPending(g.id);
+        Map<UUID, Long> savedExpiry = snapshotInviteExpiry(g.id);
         groups.remove(g.id);
         pendingInvites.remove(g.id);
         pendingInviteAt.remove(g.id);
         if (!saveToDisk()) {
             groups.put(g.id, g);
+            restorePending(g.id, savedPending, savedExpiry);
             notifyReadOnly(actor);
             log("disband aborted | group store save failed");
             return;
@@ -820,6 +843,8 @@ public final class GroupRegistry {
         }
         UUID oldCreator = g.creator;
         long oldOwnerSeen = g.ownerLastSeen;
+        LinkedHashSet<UUID> savedPending = snapshotPending(g.id);
+        Map<UUID, Long> savedExpiry = snapshotInviteExpiry(g.id);
         g.creator = target;
         g.ownerLastSeen = System.currentTimeMillis();
         pendingInvites.remove(g.id);
@@ -827,6 +852,7 @@ public final class GroupRegistry {
         if (!saveToDisk()) {
             g.creator = oldCreator;
             g.ownerLastSeen = oldOwnerSeen;
+            restorePending(g.id, savedPending, savedExpiry);
             notifyReadOnly(actor);
             log("transfer aborted | group store save failed");
             return;
@@ -871,13 +897,20 @@ public final class GroupRegistry {
                 removed.add(g);
             }
         }
+        Map<UUID, LinkedHashSet<UUID>> savedPending = new LinkedHashMap<>();
+        Map<UUID, Map<UUID, Long>> savedExpiry = new LinkedHashMap<>();
         for (Group g : removed) {
+            savedPending.put(g.id, snapshotPending(g.id));
+            savedExpiry.put(g.id, snapshotInviteExpiry(g.id));
             groups.remove(g.id);
             pendingInvites.remove(g.id);
             pendingInviteAt.remove(g.id);
         }
         if (!removed.isEmpty() && !saveToDisk()) {
-            for (Group g : removed) groups.put(g.id, g);
+            for (Group g : removed) {
+                groups.put(g.id, g);
+                restorePending(g.id, savedPending.get(g.id), savedExpiry.get(g.id));
+            }
             log("cleanup aborted | group store save failed");
             return 0;
         }
@@ -895,11 +928,14 @@ public final class GroupRegistry {
         if (persistenceReadOnly) return false;
         Group g = byId(groupId);
         if (g == null) return false;
+        LinkedHashSet<UUID> savedPending = snapshotPending(g.id);
+        Map<UUID, Long> savedExpiry = snapshotInviteExpiry(g.id);
         groups.remove(g.id);
         pendingInvites.remove(g.id);
         pendingInviteAt.remove(g.id);
         if (!saveToDisk()) {
             groups.put(g.id, g);
+            restorePending(g.id, savedPending, savedExpiry);
             return false;
         }
         if (server != null) {
