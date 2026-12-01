@@ -66,13 +66,18 @@ public class ChatBubbleHudOverlay {
         } else if (chatPanelOpen
             && (mc.gui.screen() instanceof ChatBubbleScreen scr)
             && (scr.isSpatialRendering() || com.niuqu.chatbubble.compat.SpatialGuiCompat.isSpatialScreen(scr))) {
-            // Spatial 的 3D 面板在 world 层，HUD 在其后；这里画才是真正的平面顶部居中。
+            // 仅 Spatial：3D 面板在 world 层，HUD 在其后；这里画才是真正的平面顶部居中。
             MentionNotificationBanner.INSTANCE.render(g,
                 mc.getWindow().getGuiScaledWidth(),
                 mc.getWindow().getGuiScaledHeight(),
                 true);
             g.getMatrices().popMatrix();
             return;
+        } else if (chatPanelOpen) {
+            // 普通模式：音乐岛仍画在 HUD 层，被聊天面板盖住；通知横幅走屏内层。
+            MusicIslandBanner.INSTANCE.render(g,
+                mc.getWindow().getGuiScaledWidth(),
+                mc.getWindow().getGuiScaledHeight());
         }
 
         // Spatial 的 3D 面板在 world 层绘制，HUD 在其后；查看器在这里画=不动聊天面板的平面覆盖层。
@@ -126,10 +131,11 @@ public class ChatBubbleHudOverlay {
         if (mc.gui.screen() instanceof ChatBubbleScreen screen) {
             // Spatial 已在 HUD 层画过（在 3D 平面之后）；普通模式才走屏内叠层。
             if (screen.isSpatialRendering() || com.niuqu.chatbubble.compat.SpatialGuiCompat.isSpatialScreen(screen)) return;
+            // 普通模式只叠 @ 横幅；音乐岛已在 HUD 层画在面板下方。
             MentionNotificationBanner.INSTANCE.render(g,
                 mc.getWindow().getGuiScaledWidth(),
                 mc.getWindow().getGuiScaledHeight(),
-                true);
+                false);
         }
     }
 

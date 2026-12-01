@@ -205,7 +205,11 @@ public final class MusicIslandBanner {
         int drawRadius = Math.round(lerp(cornerRadius, 2f, c));
 
         float bgAlphaMul = alpha * cfgAlphaMul;
-        int bg = lerpArgb(theme.bannerBg(), 0xFFFFFFFF, c);
+        // 暗色/浅色基础主题的小白条保持白色；其余彩色主题跟随主题强调色。
+        ChatBubbleTheme baseTheme = Appearance.resolvedTheme();
+        int collapsedBar = (baseTheme == ChatBubbleTheme.DARK || baseTheme == ChatBubbleTheme.BEIGE)
+            ? 0xFFFFFFFF : theme.iconHover();
+        int bg = lerpArgb(theme.bannerBg(), collapsedBar, c);
         int shadowAlpha = (int) (UiTokens.SHADOW_ALPHA_PANEL * bgAlphaMul * (1f - c));
         if (shadowAlpha > 0) {
             RoundRectRenderer.fill(g, x + SHADOW_OFF, y + SHADOW_OFF,
