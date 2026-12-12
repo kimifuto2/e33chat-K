@@ -56,6 +56,7 @@ import com.niuqu.chatbubble.ui.PlayerActionCustomPopup;
 import com.niuqu.chatbubble.ui.PlayerActionMenu;
 import com.niuqu.chatbubble.network.PlayerActionPayload;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ChatInputSuggestor;
@@ -459,6 +460,10 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
     private int replyTargetIndex = -1;
     /** 输入框上方「全文编辑」面板：打开时复制原文本到独立 buffer，原输入框保持不动。 */
     private boolean inputEditorOpen;
+    /** Sounds 模组（GUI 音效）的打字音效：反射调用，未安装/失败时静默降级。 */
+    private static boolean inputEditorSoundResolved;
+    private static Object inputEditorTypingSound;
+    private static java.lang.reflect.Method inputEditorTypingPlay;
     private long inputEditorStart, inputEditorCloseStart;
     private int inputEditorScroll;
     private boolean inputEditorDragging;
@@ -5641,11 +5646,38 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
         inputEditorCursor += value.length();
         inputEditorAnchor = inputEditorCursor;
         clampInputEditorCursor();
+        playInputEditorTypingSound();
     }
 
     private void inputEditorMove(int target, boolean selecting) {
         inputEditorCursor = MathHelper.clamp(target, 0, inputEditorText.length());
         if (!selecting) inputEditorAnchor = inputEditorCursor;
+    }
+
+    /** 消息区扩展输入面板不是原版 TextFieldWidget，Sounds 模组不会给它打字音效；
+     *  这里反射调用该模组配置好的 typingSoundEffect，保持与原输入框一致的音色/音量。 */
+    private void playInputEditorTypingSound() {
+        if (!inputEditorSoundResolved) {
+            inputEditorSoundResolved = true;
+            try {
+                if (FabricLoader.getInstance().isModLoaded("sounds")) {
+                    Class<?> configClass = Class.forName("dev.imb11.sounds.config.UISoundsConfig");
+                    Class<?> soundsConfig = Class.forName("dev.imb11.sounds.config.SoundsConfig");
+                    Object config = soundsConfig.getMethod("get", Class.class).invoke(null, configClass);
+                    Object effect = configClass.getField("typingSoundEffect").get(config);
+                    inputEditorTypingPlay = effect.getClass().getMethod("playSound");
+                    inputEditorTypingSound = effect;
+                }
+            } catch (Throwable ignored) {
+                // 未安装/版本变化：保持安静，不影响输入。
+            }
+        }
+        if (inputEditorTypingSound == null || inputEditorTypingPlay == null) return;
+        try {
+            inputEditorTypingPlay.invoke(inputEditorTypingSound);
+        } catch (Throwable ignored) {
+            // 单个按键音效失败不能影响输入。
+        }
     }
 
     private boolean handleInputEditorKey(net.minecraft.client.input.KeyInput input) {
@@ -5679,6 +5711,7 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
                     int b = Math.max(inputEditorAnchor, inputEditorCursor);
                     client.keyboard.setClipboard(inputEditorText.substring(a, b));
                     inputEditorDeleteSelection();
+                    playInputEditorTypingSound();
                 }
                 return true;
             }
@@ -5689,17 +5722,23 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
             }
         }
         if (key == 259) {
-            if (inputEditorHasSelection()) inputEditorDeleteSelection();
-            else if (inputEditorCursor > 0) {
+            if (inputEditorHasSelection()) {
+                inputEditorDeleteSelection();
+                playInputEditorTypingSound();
+            } else if (inputEditorCursor > 0) {
                 inputEditorText = inputEditorText.substring(0, inputEditorCursor - 1) + inputEditorText.substring(inputEditorCursor);
                 inputEditorCursor--; inputEditorAnchor = inputEditorCursor;
+                playInputEditorTypingSound();
             }
             return true;
         }
         if (key == 261) {
-            if (inputEditorHasSelection()) inputEditorDeleteSelection();
-            else if (inputEditorCursor < inputEditorText.length()) {
+            if (inputEditorHasSelection()) {
+                inputEditorDeleteSelection();
+                playInputEditorTypingSound();
+            } else if (inputEditorCursor < inputEditorText.length()) {
                 inputEditorText = inputEditorText.substring(0, inputEditorCursor) + inputEditorText.substring(inputEditorCursor + 1);
+                playInputEditorTypingSound();
             }
             return true;
         }

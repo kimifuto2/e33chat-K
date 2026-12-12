@@ -525,8 +525,11 @@ public final class PublicChatOverlay {
 
     private static void refresh(TextRenderer tr, int textW, long now) {
         int size = ChatMessageStore.size();
-        ChatMessage tail = size > 0 ? ChatMessageStore.getMessageAt(size - 1) : null;
-        long sig = signature(size, tail, textW);
+        // 指纹只看「最近一条公屏消息」：系统提示/私聊到达时 size 与末条都会变，
+        // 但它们不属于公屏小窗，不能因此重启刷新/动画（否则系统通知横幅弹出时
+        // 会把已经静默隐藏的小窗重新淡入）。
+        ChatMessage latestPublic = latestPublicMessage(size);
+        long sig = signature(latestPublic, textW);
         if (hasSig && sig == lastSig) return;
         hasSig = true;
         lastSig = sig;
@@ -706,14 +709,23 @@ public final class PublicChatOverlay {
         return m.time() + "|" + m.messageHash();
     }
 
+    /** 最近一条非系统、非私聊消息；没有则返回 null。 */
+    private static ChatMessage latestPublicMessage(int size) {
+        int floor = Math.max(0, size - SCAN_LIMIT);
+        for (int i = size - 1; i >= floor; i--) {
+            ChatMessage m = ChatMessageStore.getMessageAt(i);
+            if (m != null && !m.isSystem() && !m.whisper()) return m;
+        }
+        return null;
+    }
+
     /**
-     * 每帧的 O(1) 指纹（不建字符串、不展开 Text 内容）：条数 + 末条消息的关键字段
+     * 每帧的 O(1) 指纹（不建字符串、不展开 Text 内容）：最近一条公屏消息的关键字段
      * + 面板文字宽度。世界切换 / 清空 / 合并去重（duplicateCount 变化）/ 自己名字被
      * 服务端回显修正（Text 换实例 → identityHashCode 变化）都会让它变化。
      */
-    private static long signature(int size, ChatMessage tail, int textW) {
+    private static long signature(ChatMessage tail, int textW) {
         long h = 1125899906842597L;
-        h = h * 31 + size;
         h = h * 31 + textW;
         if (tail == null) return h;
         h = h * 31 + tail.time();
