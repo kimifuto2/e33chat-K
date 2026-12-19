@@ -2,8 +2,10 @@ package com.niuqu.chatbubble.ui;
 
 import com.niuqu.chatbubble.image.ImageLoader;
 import com.niuqu.chatbubble.image.ImageUrlPolicy;
+import com.niuqu.chatbubble.image.GifDecoder;
 import com.niuqu.chatbubble.image.RasterImageDecoder;
 import com.niuqu.chatbubble.image.MediaClient;
+import net.minecraft.client.texture.NativeImage;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.texture.NativeImageBackedTexture;
@@ -20,6 +22,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -33,8 +37,35 @@ public final class EmoteStore {
     public static final int EMOTE_MAX = Integer.MAX_VALUE;
     private static final List<File> emotes = new ArrayList<>();
     private static final Map<File, Identifier> textures = new HashMap<>();
+    /** GIF 表情的多帧缩略图（只在主线程读；帧纹理由工作线程解码后回主线程注册）。 */
+    private static final Map<File, GifFrames> gifFrames = new HashMap<>();
+    private static final Set<File> gifLoading = ConcurrentHashMap.newKeySet();
+    private static final Set<File> gifFailed = ConcurrentHashMap.newKeySet();
+    /** 表情格只有 18 逻辑像素，缩略帧到 96px 足够清晰，同时控制解码耗时与显存。 */
+    private static final int GIF_THUMB_MAX = 96;
+    private static final int GIF_THUMB_FRAMES = 120;
     private static int textureSeq;
     private static boolean scanned;
+
+    private static final class GifFrames {
+        final Identifier[] ids;
+        final long[] ends;
+        final int totalMs;
+        GifFrames(Identifier[] ids, long[] ends, int totalMs) {
+            this.ids = ids;
+            this.ends = ends;
+            this.totalMs = totalMs;
+        }
+        Identifier at(long nowMs) {
+            if (ids.length == 0) return null;
+            if (ids.length == 1 || totalMs <= 0) return ids[0];
+            long t = Math.floorMod(nowMs, totalMs);
+            for (int i = 0; i < ends.length && i < ids.length; i++) {
+                if (t < ends[i]) return ids[i];
+            }
+            return ids[ids.length - 1];
+        }
+    }
 
     private EmoteStore() {}
 
@@ -96,6 +127,8 @@ public final class EmoteStore {
             emotes.sort((a, b) -> a.getName().compareToIgnoreCase(b.getName()));
         }
         textures.keySet().removeIf(f -> !emotes.contains(f));
+        gifFrames.keySet().removeIf(f -> !emotes.contains(f));
+        gifFailed.removeIf(f -> !emotes.contains(f));
     }
 
     public static List<File> list() {
@@ -220,6 +253,7 @@ public final class EmoteStore {
     public static Identifier texture(File f) {
         Identifier id = textures.get(f);
         if (id != null) return id;
+        if (f.getName().toLowerCase().endsWith(".gif")) queueGifLoad(f);
         try {
             RasterImageDecoder.DecodedImage dec =
                 RasterImageDecoder.decode(Files.readAllBytes(f.toPath()));
@@ -238,6 +272,79 @@ public final class EmoteStore {
         } catch (IOException e) {
             LOGGER.warn("[e33chat] emote read failed: {}", f.getName(), e);
             return null;
+        }
+    }
+
+    /**
+     * 取表情当前应显示的纹理：普通图片返回静态纹理；GIF 若多帧缩略图已解码完，
+     * 按各帧 delay 的累计时间返回当前帧。未解码完/单帧时回退到第一帧静态纹理。
+     */
+    public static Identifier textureAt(File f, long nowMs) {
+        texture(f);
+        GifFrames gif = gifFrames.get(f);
+        return gif != null ? gif.at(nowMs) : textures.get(f);
+    }
+
+    /** 后台解码多帧 GIF（不阻塞渲染线程）；全部帧解码完再回主线程一次注册。 */
+    private static void queueGifLoad(File f) {
+        if (gifFrames.containsKey(f) || gifFailed.contains(f) || !gifLoading.add(f)) return;
+        ImageLoader.executor().execute(() -> {
+            List<NativeImage> images = new ArrayList<>();
+            int[] delays = null;
+            try {
+                byte[] bytes = Files.readAllBytes(f.toPath());
+                GifDecoder.DecodedGif gif = GifDecoder.decode(bytes, GIF_THUMB_MAX, GIF_THUMB_MAX, GIF_THUMB_FRAMES);
+                if (gif == null || gif.frames().size() <= 1) {
+                    gifFailed.add(f);
+                    gifLoading.remove(f);
+                    return;
+                }
+                delays = new int[gif.frames().size()];
+                for (int i = 0; i < gif.frames().size(); i++) {
+                    GifDecoder.Frame frame = gif.frames().get(i);
+                    images.add(RasterImageDecoder.fromBufferedImage(frame.image()));
+                    delays[i] = Math.max(20, frame.delayMs());
+                }
+            } catch (Throwable t) {
+                for (NativeImage image : images) image.close();
+                gifFailed.add(f);
+                gifLoading.remove(f);
+                LOGGER.warn("[e33chat] emote gif decode failed: {}", f.getName(), t);
+                return;
+            }
+            final int[] safeDelays = delays;
+            MinecraftClient.getInstance().execute(() -> registerGifFrames(f, images, safeDelays));
+        });
+    }
+
+    /** 主线程：把解码后的帧转成动态纹理（NativeImage 所有权交给 NativeImageBackedTexture）。 */
+    private static void registerGifFrames(File f, List<NativeImage> images, int[] delays) {
+        try {
+            if (!f.isFile() || gifFrames.containsKey(f) || delays == null || delays.length != images.size()) {
+                for (NativeImage image : images) image.close();
+                gifLoading.remove(f);
+                return;
+            }
+            Identifier[] ids = new Identifier[images.size()];
+            long[] ends = new long[images.size()];
+            long total = 0;
+            int seq = textureSeq++;
+            for (int i = 0; i < images.size(); i++) {
+                Identifier id = Identifier.of("e33chat", "emote_gif_" + seq + "_" + i);
+                MinecraftClient.getInstance().getTextureManager()
+                    .registerTexture(id, new NativeImageBackedTexture(() -> "e33chat_emote_gif", images.get(i)));
+                ids[i] = id;
+                total += Math.max(20, delays[i]);
+                ends[i] = total;
+            }
+            int totalMs = (int) Math.min(Integer.MAX_VALUE, total);
+            gifFrames.put(f, new GifFrames(ids, ends, totalMs));
+            textures.putIfAbsent(f, ids[0]);
+        } catch (Throwable t) {
+            LOGGER.warn("[e33chat] emote gif register failed: {}", f.getName(), t);
+            gifFailed.add(f);
+        } finally {
+            gifLoading.remove(f);
         }
     }
 }

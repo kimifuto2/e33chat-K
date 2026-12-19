@@ -688,7 +688,7 @@ public class ChatEmojiPanel {
                 com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, ex, ey, ex + EMOTE_SLOT, ey + EMOTE_SLOT, 4f, com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), (int)(255 * alpha)));
             if (i < emotes.size()) {
                 java.io.File f = emotes.get(i);
-                net.minecraft.util.Identifier tex = EmoteStore.texture(f);
+                net.minecraft.util.Identifier tex = EmoteStore.textureAt(f, Util.getMeasuringTimeMs());
                 if (tex != null)
                     com.niuqu.chatbubble.texture.ColoredTextureRenderer.drawWithAlpha(g, tex,
                         ex + 4, ey + 4, EMOTE_SLOT - 8, EMOTE_SLOT - 8, alpha);
