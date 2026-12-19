@@ -1,5 +1,6 @@
 package com.niuqu.chatbubble.ui;
 
+import com.niuqu.chatbubble.ChatBubbleScreen;
 import com.niuqu.chatbubble.image.ImageEntry;
 import com.niuqu.chatbubble.image.ImageLoader;
 import com.niuqu.chatbubble.render.ChatBubbleTheme;
@@ -249,6 +250,8 @@ public final class ImageMessageComposer {
                 g.getMatrices().translate(-(ex + ts / 2f), -(ty + ts / 2f));
             }
             if (hover) {
+                // 缩略图悬停高亮描边：保持原有的 1 逻辑像素外扩圆角描边（ex-1..ex+ts+1）；
+                // 删除角标自身的高亮仍严格按 10×10 角标矩形绘制（见下方），两者互不替代。
                 RoundRectRenderer.fill(g, ex - 1, ty - 1, ex + ts + 1, ty + ts + 1, 4f,
                     ChatBubbleTheme.alphaBlend(c.popupHover(), ia));
             }
@@ -268,23 +271,15 @@ public final class ImageMessageComposer {
                     ChatBubbleTheme.alphaBlend(c.textMuted(), ia), false);
             }
             if (hover) {
-                // 右上角删除键：与其它图标按钮同构的 1px 主题描边 + 内层圆角底，
-                // 字形按 font.getWidth/fontHeight 真居中（不能用固定 +4 偏移）。
+                // 右上角删除键：单层圆角底色（不再画高对比外描边），✕ 字形居中。
                 int bs = 10;
                 int bx = ex + ts - bs, by = ty;
-                RoundRectRenderer.fill(g, bx, by, bx + bs, by + bs, 4f,
-                    ChatBubbleTheme.alphaBlend(c.textMuted(), a255));
-                RoundRectRenderer.fill(g, bx + 1, by + 1, bx + bs - 1, by + bs - 1, 3f,
-                    ChatBubbleTheme.alphaBlend(c.inputBg(), a255));
-                if (hover && mouseX >= bx && mouseX <= bx + bs && mouseY >= by && mouseY <= by + bs) {
-                    RoundRectRenderer.fill(g, bx + 1, by + 1, bx + bs - 1, by + bs - 1, 3f,
-                        ChatBubbleTheme.alphaBlend(c.popupHover(), a255));
-                }
-                g.getMatrices().pushMatrix();
-                g.getMatrices().translate(bx + bs / 2f, by + bs / 2f);
-                g.drawText(font, "✕", -font.width("✕") / 2, -font.lineHeight / 2,
-                    ChatBubbleTheme.alphaBlend(c.closeText(), ia), false);
-                g.getMatrices().popMatrix();
+                boolean closeHover = mouseX >= bx && mouseX <= bx + bs && mouseY >= by && mouseY <= by + bs;
+                // 角标 10×10：圆角用 3f（比例约同 12×12 的 4f），保持“圆角方形”而不是被钳成近圆形。
+                RoundRectRenderer.fill(g, bx, by, bx + bs, by + bs, 3f,
+                    ChatBubbleTheme.alphaBlend(closeHover ? c.closeHoverBg() : c.closeBg(), a255));
+                ChatBubbleScreen.drawCenteredCloseGlyph(g, font, bx + bs / 2f, by + bs / 2f, 1f,
+                    ChatBubbleTheme.alphaBlend(c.closeText(), ia));
             }
             if (transformed) g.getMatrices().popMatrix();
         }
@@ -297,10 +292,14 @@ public final class ImageMessageComposer {
             }
             RoundRectRenderer.fill(g, ex, ty, ex + ts, ty + ts, 4f,
                 ChatBubbleTheme.alphaBlend(c.inputBg(), a255));
+            int plusCx = ex + ts / 2;
+            int plusCy = ty + ts / 2;
+            int plusArm = Math.max(2, Math.min(5, ts / 3));
+            int plusThick = ts >= 10 ? 2 : 1;
             g.getMatrices().pushMatrix();
-            g.getMatrices().translate(ex + ts / 2f, ty + ts / 2f);
-            g.drawText(font, "+", -font.width("+") / 2, -font.lineHeight / 2,
-                ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
+            if ((ts & 1) != 0) g.getMatrices().translate(0.5f, 0.5f); // 奇数尺寸时补半像素保持几何居中
+            ChatBubbleScreen.drawCenteredPlus(g, plusCx, plusCy, plusArm, plusThick,
+                ChatBubbleTheme.alphaBlend(c.textPrimary(), a255));
             g.getMatrices().popMatrix();
         }
         if (!live && closeStartMs > 0L
