@@ -1,5 +1,6 @@
 package com.niuqu.chatbubble.ui;
 
+import com.niuqu.chatbubble.ChatBubbleScreen;
 import com.niuqu.chatbubble.ChatBubbleClientSetup;
 import com.niuqu.chatbubble.image.FullImageLoader;
 import com.niuqu.chatbubble.image.ImageEntry;
@@ -160,8 +161,8 @@ public final class ImageViewerOverlay {
         RoundRectRenderer.panel(g, cx, cy, closeSize, closeSize, 6f,
             ChatBubbleTheme.alphaBlend(hoverClose ? c.popupHover() : c.popupBg(), a255),
             ChatBubbleTheme.alphaBlend(c.divider(), a255));
-        g.drawText(font, "✕", cx + closeSize / 2 - font.getWidth("✕") / 2, cy + 7,
-            ChatBubbleTheme.alphaBlend(c.closeText(), a255), false);
+        ChatBubbleScreen.drawCenteredCloseGlyph(g, font, cx + closeSize / 2f, cy + closeSize / 2f, 1f,
+            ChatBubbleTheme.alphaBlend(c.closeText(), a255));
 
         if (url != null) {
             String action;

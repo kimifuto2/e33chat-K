@@ -56,7 +56,9 @@ public class ChatSettingsMenu {
             int ry = py + 2 + i * ROW_H;
             boolean hover = mouseX >= px && mouseX <= px + W
                 && mouseY >= ry && mouseY <= ry + ROW_H;
-            if (hover) com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, px + 1, ry, px + W - 1, ry + ROW_H, 5f,
+            // 悬停/选中高亮向内收：左右各离弹窗边框 2px、上下在 18px 行高内各留 1px，
+            // 不再和弹窗边框/相邻行的高亮贴在一起。
+            if (hover) com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, px + 2, ry + 1, px + W - 2, ry + ROW_H - 1, 5f,
                 com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), a255));
             ChatBubbleScreen.drawTextureIconAlpha(g, icons[i], px + 3, ry + 2, 14, alpha);
             int maxTextW = W - 22;
@@ -85,7 +87,8 @@ public class ChatSettingsMenu {
 
         int row = (my - py - 2) / ROW_H;
         if (row >= 0 && row < COUNT) {
-            requestClose();
+            // 「主题」行循环切主题时不收起菜单，方便连续点击预览多套主题；其余入口仍正常收起。
+            if (row != 2) requestClose();
             return row; // 0=search, 1=quick_chat, 2=theme, 3=settings
         }
         return -1;

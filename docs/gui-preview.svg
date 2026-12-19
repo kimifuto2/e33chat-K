@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="760" viewBox="0 0 1280 760">
+  <defs>
+    <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#171a24"/><stop offset="1" stop-color="#0e1017"/></linearGradient>
+    <linearGradient id="panel" x2="0" y2="1"><stop stop-color="#252b3a"/><stop offset="1" stop-color="#1d2230"/></linearGradient>
+    <filter id="shadow"><feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000" flood-opacity=".32"/></filter>
+  </defs>
+  <rect width="1280" height="760" fill="#0a0c11"/>
+  <rect x="28" y="24" width="1224" height="712" rx="18" fill="url(#bg)" stroke="#3b4357" stroke-width="2" filter="url(#shadow)"/>
+  <rect x="28" y="24" width="1224" height="62" rx="18" fill="#202635"/>
+  <rect x="28" y="68" width="1224" height="18" fill="#202635"/>
+  <text x="60" y="62" fill="#f4f7ff" font-family="Arial,sans-serif" font-size="22" font-weight="700">E33Chat</text>
+  <text x="180" y="61" fill="#9ca8c2" font-family="Arial,sans-serif" font-size="15">公开频道</text>
+  <circle cx="272" cy="56" r="5" fill="#55dc9a"/><text x="286" y="61" fill="#8d9ab5" font-family="Arial,sans-serif" font-size="13">在线 12 人</text>
+  <g fill="#aeb9d3" font-family="Arial,sans-serif" font-size="13"><text x="1040" y="61">⌕ 搜索</text><text x="1130" y="61">⚙ 群设置</text><text x="1220" y="61">×</text></g>
+  <rect x="46" y="104" width="268" height="612" rx="12" fill="#151a25" stroke="#2f3749"/>
+  <rect x="64" y="122" width="232" height="34" rx="9" fill="#202737"/><text x="80" y="144" fill="#7f8da8" font-family="Arial,sans-serif" font-size="13">⌕ 搜索会话</text>
+  <text x="64" y="184" fill="#7f8da8" font-family="Arial,sans-serif" font-size="11" font-weight="700">会话</text>
+  <rect x="58" y="198" width="244" height="56" rx="10" fill="#293452"/><rect x="58" y="198" width="4" height="56" rx="2" fill="#7c8cff"/>
+  <circle cx="84" cy="226" r="17" fill="#5867a5"/><text x="78" y="232" fill="#fff" font-family="Arial" font-size="16">#</text><text x="112" y="221" fill="#f4f7ff" font-family="Arial" font-size="14" font-weight="700">公开频道</text><text x="112" y="240" fill="#9ca8c2" font-family="Arial" font-size="11">最后一条消息预览…</text>
+  <rect x="58" y="264" width="244" height="56" rx="10" fill="#1b2130"/><circle cx="84" cy="292" r="17" fill="#4e806d"/><text x="112" y="287" fill="#e9edf7" font-family="Arial" font-size="14">Alex</text><text x="112" y="306" fill="#7e8aa3" font-family="Arial" font-size="11">晚点一起建家吗？</text><circle cx="280" cy="282" r="8" fill="#ee6d86"/><text x="277" y="286" fill="#fff" font-family="Arial" font-size="10">2</text>
+  <rect x="58" y="330" width="244" height="56" rx="10" fill="#1b2130"/><circle cx="84" cy="358" r="17" fill="#9a6b95"/><text x="112" y="353" fill="#e9edf7" font-family="Arial" font-size="14">建筑小队</text><text x="112" y="372" fill="#7e8aa3" font-family="Arial" font-size="11">3 名成员 · 群聊</text>
+  <text x="64" y="430" fill="#7f8da8" font-family="Arial" font-size="11" font-weight="700">快捷入口</text>
+  <text x="80" y="460" fill="#b9c3d8" font-family="Arial" font-size="13">☻ 表情与表情包</text><text x="80" y="490" fill="#b9c3d8" font-family="Arial" font-size="13">↗ 常用语</text><text x="80" y="520" fill="#b9c3d8" font-family="Arial" font-size="13">◐ 免打扰</text>
+  <rect x="332" y="104" width="902" height="612" rx="12" fill="#121722" stroke="#2f3749"/>
+  <text x="364" y="139" fill="#7986a3" font-family="Arial" font-size="11">今天 20:41</text>
+  <g font-family="Arial,sans-serif"><circle cx="380" cy="181" r="18" fill="#5867a5"/><text x="411" y="178" fill="#7c8cff" font-size="13" font-weight="700">Alex</text><text x="411" y="198" fill="#e9edf7" font-size="15">晚上好，明天要不要一起探索新区域？</text><text x="411" y="218" fill="#7d89a4" font-size="11">20:42</text>
+  <circle cx="380" cy="275" r="18" fill="#4e806d"/><text x="411" y="272" fill="#55dc9a" font-size="13" font-weight="700">你</text><rect x="411" y="282" width="440" height="42" rx="12" fill="#293452"/><text x="428" y="308" fill="#f1f4ff" font-size="15">可以，我先整理一下装备。</text><text x="864" y="307" fill="#7d89a4" font-size="11">20:43</text></g>
+  <rect x="364" y="360" width="838" height="1" fill="#2a3243"/><text x="365" y="385" fill="#7986a3" font-family="Arial" font-size="11">未读消息</text>
+  <circle cx="380" cy="430" r="18" fill="#9a6b95"/><text x="411" y="427" fill="#d7a7ff" font-family="Arial" font-size="13" font-weight="700">建筑小队</text><text x="411" y="448" fill="#e9edf7" font-family="Arial" font-size="15">我在河边找到一个很适合建家的位置。</text>
+  <rect x="350" y="586" width="866" height="58" rx="12" fill="#202737" stroke="#39445e"/><text x="372" y="622" fill="#7e8aa3" font-family="Arial" font-size="14">输入消息…</text><text x="1018" y="622" fill="#aeb9d3" font-family="Arial" font-size="18">☺</text><text x="1054" y="622" fill="#aeb9d3" font-family="Arial" font-size="18">▧</text><rect x="1128" y="597" width="70" height="36" rx="10" fill="#7182ff"/><text x="1148" y="620" fill="#fff" font-family="Arial" font-size="13" font-weight="700">发送</text>
+  <text x="360" y="680" fill="#687590" font-family="Arial" font-size="11">Enter 发送　Shift+Enter 换行　右键头像打开互动菜单</text>
+</svg>

@@ -114,10 +114,10 @@ public final class GroupUi {
                               boolean enabled) {
         ChatBubbleTheme.Colors c = colors();
         int border = primary
-            ? a(c.iconHover(), enabled ? 0xFF : 0x66)
+            ? a(c.quoteBar(), enabled ? 0xFF : 0x66)
             : a(c.textMuted(), enabled ? 0xFF : 0x55);
         int bg = primary
-            ? a(c.iconHover(), enabled ? 0xFF : 0x55)
+            ? a(c.quoteBar(), enabled ? 0xFF : 0x55)
             : a(c.inputBg(), enabled ? 0xFF : 0x88);
         RoundRectRenderer.fill(g, x, y, x + w, y + h, BTN_RADIUS, border);
         RoundRectRenderer.fill(g, x + 1, y + 1, x + w - 1, y + h - 1, BTN_INNER_RADIUS, bg);
@@ -203,7 +203,8 @@ public final class GroupUi {
      *  {@code tr} 保留在签名里（调用点很多），当前实现已不再绘制任何文字。 */
     public static void checkbox(DrawContext g, TextRenderer tr, int x, int y, int size, boolean checked) {
         ChatBubbleTheme.Colors c = colors();
-        int accent = c.iconHover();
+        // 强调色统一取 quoteBar()：BEIGE 的 iconHover 是浅米色（#D5D0B8），在浅色面上几乎不可见。
+        int accent = c.quoteBar();
         int border = a(checked ? accent : c.textMuted(), 0xFF);
         RoundRectRenderer.fill(g, x, y, x + size, y + size, 3f, border);
         RoundRectRenderer.fill(g, x + 1, y + 1, x + size - 1, y + size - 1, 2.5f,

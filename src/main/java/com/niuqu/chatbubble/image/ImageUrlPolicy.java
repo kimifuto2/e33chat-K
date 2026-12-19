@@ -352,7 +352,7 @@ public final class ImageUrlPolicy {
             if ((https && port != 443) || (!https && port != 80)) hostHeader += ":" + port;
             String request = "GET " + path + " HTTP/1.1\r\n"
                 + "Host: " + hostHeader + "\r\n"
-                + "User-Agent: E33Chat/3.2.3\r\n"
+                + "User-Agent: E33Chat/3.3.0\r\n"
                 + "Accept-Encoding: identity\r\n"
                 + "Connection: close\r\n\r\n";
             OutputStream out = socket.getOutputStream();

@@ -77,8 +77,8 @@ public final class MusicIslandBanner {
     private static final int BAR_W = 64;
     private static final int BAR_H = 2;
     private static final int BAR_TOP = 1;
-    /** 折叠/展开动画时间常数（120ms 指数平滑）。 */
-    private static final float COLLAPSE_TAU_MS = 120f;
+    /** 折叠/展开动画时长：固定 260ms 线性进度 + smoothstep 缓入缓出（比指数平滑更连贯，逐帧可复现）。 */
+    private static final float COLLAPSE_MS = 260f;
     /** Jade / Boss 血条或 Tab 列表完全消失后，至少保持折叠 1 秒再展开。 */
     private static final long CONFLICT_CLEAR_DELAY_MS = 1000L;
 
@@ -89,7 +89,9 @@ public final class MusicIslandBanner {
 
     /** 0 = 完整胶囊，1 = 顶部白色小条；Jade/Boss 冲突时折叠而不是下移。 */
     private float collapse;
-    private long collapseLastMs;
+    private float collapseFrom;
+    private float collapseTarget;
+    private long collapseStartMs;
     /** 最后一次检测到 Jade / Boss / Tab 列表冲突的时间；用于 1 秒延迟展开。 */
     private long lastConflictMs;
 
@@ -208,16 +210,28 @@ public final class MusicIslandBanner {
         // 暗色/浅色基础主题的小白条保持白色；其余彩色主题跟随主题强调色。
         ChatBubbleTheme baseTheme = Appearance.resolvedTheme();
         int collapsedBar = (baseTheme == ChatBubbleTheme.DARK || baseTheme == ChatBubbleTheme.BEIGE)
-            ? 0xFFFFFFFF : theme.iconHover();
+            ? 0xFFFFFFFF : theme.quoteBar();
         int bg = lerpArgb(theme.bannerBg(), collapsedBar, c);
         int shadowAlpha = (int) (UiTokens.SHADOW_ALPHA_PANEL * bgAlphaMul * (1f - c));
+        // 收缩/展开途中宽高每帧都在变：改用 9-slice（复用一张 64×64 遮罩），不再逐帧创建新圆角纹理。
+        boolean morphing = c > 0.001f && c < 0.999f;
         if (shadowAlpha > 0) {
-            RoundRectRenderer.fill(g, x + SHADOW_OFF, y + SHADOW_OFF,
-                x + drawW + SHADOW_OFF, y + drawH + SHADOW_OFF, drawRadius, shadowAlpha << 24);
+            if (morphing) {
+                RoundRectRenderer.fillSlice(g, x + SHADOW_OFF, y + SHADOW_OFF,
+                    x + drawW + SHADOW_OFF, y + drawH + SHADOW_OFF, drawRadius, shadowAlpha << 24);
+            } else {
+                RoundRectRenderer.fill(g, x + SHADOW_OFF, y + SHADOW_OFF,
+                    x + drawW + SHADOW_OFF, y + drawH + SHADOW_OFF, drawRadius, shadowAlpha << 24);
+            }
         }
         int bgAlpha = (int) ((bg >>> 24) * bgAlphaMul);
-        RoundRectRenderer.fill(g, x, y, x + drawW, y + drawH, drawRadius,
-            (bgAlpha << 24) | (bg & 0x00FFFFFF));
+        if (morphing) {
+            RoundRectRenderer.fillSlice(g, x, y, x + drawW, y + drawH, drawRadius,
+                (bgAlpha << 24) | (bg & 0x00FFFFFF));
+        } else {
+            RoundRectRenderer.fill(g, x, y, x + drawW, y + drawH, drawRadius,
+                (bgAlpha << 24) | (bg & 0x00FFFFFF));
+        }
 
         // 折叠时文字/封面只做短促淡出，避免缩到 4px 高时出现挤压重影。
         float contentAlpha = alpha * Math.max(0f, 1f - c * 1.8f);
@@ -307,7 +321,7 @@ public final class MusicIslandBanner {
     /**
      * 冲突折叠：Boss 血条、与其水平重叠的 Jade 描述框或 Tab 玩家列表出现时，完整胶囊平滑收缩成
      * 顶部居中的白色小条（距屏幕上缘 1px），而不是向下平移占用屏幕空间。
-     * 使用 120ms 指数平滑；Jade / Boss / Tab 列表都消失后还要再等 1 秒才展开，
+     * 使用 260ms 固定时长 + smoothstep 缓入缓出；Jade / Boss / Tab 列表都消失后还要再等 1 秒才展开，
      * 避免血条刚好消失一瞬间就弹回完整胶囊。
      */
     private void updateCollapse(long nowMs) {
@@ -330,17 +344,20 @@ public final class MusicIslandBanner {
         boolean holdCollapsed = conflict
             || (lastConflictMs != 0L && nowMs - lastConflictMs < CONFLICT_CLEAR_DELAY_MS);
         float target = holdCollapsed ? 1f : 0f;
-        if (collapseLastMs == 0L) {
+        if (collapseStartMs == 0L) {
             collapse = target;
-            collapseLastMs = nowMs;
+            collapseFrom = target;
+            collapseTarget = target;
+            collapseStartMs = nowMs;
             return;
         }
-        float dt = Math.min(250f, Math.max(0f, (float) (nowMs - collapseLastMs)));
-        collapseLastMs = nowMs;
-        if (dt <= 0f) return;
-        float k = 1f - (float) Math.exp(-dt / COLLAPSE_TAU_MS);
-        collapse += (target - collapse) * k;
-        if (Math.abs(target - collapse) < 0.005f) collapse = target;
+        if (target != collapseTarget) {
+            collapseFrom = collapse;
+            collapseTarget = target;
+            collapseStartMs = nowMs;
+        }
+        float t = Math.min(1f, Math.max(0f, (nowMs - collapseStartMs) / COLLAPSE_MS));
+        collapse = collapseFrom + (collapseTarget - collapseFrom) * t;
     }
 
     /** 按住 Tab 后原版会显示玩家列表；此时完整音乐胶囊也折叠成小白条。 */

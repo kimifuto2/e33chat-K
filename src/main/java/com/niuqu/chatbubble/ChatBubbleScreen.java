@@ -139,8 +139,12 @@ public class ChatBubbleScreen extends ChatScreen implements GroupModal.Host {
      *  输入框「看起来的那块矩形」= 本体上下各外扩这么多。 */
     private static final int INPUT_BOX_OUTSET = 2;
     private static final int ICON_S = 14;
-    /** 底栏/标题栏图标字形的实际大小：月亮行图标 9px 的基础上略大一点。 */
-    private static final int BAR_ICON_S = 11;
+    /**
+     * 图标按钮（底栏设置/图片/表情/发送、顶栏齿轮）里图标实际绘制边长。
+     * 外框 15×15、内层底色 13×13：取 9 时图标四周到内层底色各留 2 逻辑像素、到外描边各留 3，
+     * 不再像旧值 11 那样只剩 1px 而紧贴外边框。按钮外框/热区不变。
+     */
+    private static final int BAR_ICON_S = 9;
     /** 标题栏齿轮/关闭按钮：矩形圆角（半径 6，与其它按钮一致），不再是 12×12 圆形。 */
     private static final int TITLE_BTN_W = 19;
     private static final int TITLE_BTN_H = 15;
@@ -2449,6 +2453,9 @@ quickChatInput.setVisible(true);
                     setFocused(chatField);
                 } else if (result == -2) {
                     setFocused(quickChatInput);
+                } else if (result == -3 && button == 0) {
+                    // 常用语面板滚动条开始拖动：保持拖拽标记，mouseDragged/mouseReleased 才能收到事件。
+                    setDragging(true);
                 }
                 return true;
             }
@@ -2699,6 +2706,10 @@ TextSpan hit = (mouseY >= msgTop && mouseY <= msgBottom) ? findSelectionSpanAt(m
             emojiPanel.dragScrollbar((int) click.y());
             return true;
         }
+        if (quickChatPanel.visible && quickChatPanel.isScrollbarDragging()) {
+            quickChatPanel.dragScrollbar((int) click.y());
+            return true;
+        }
         // 群聊模态层优先：拖拽只用于模态输入框的拖选，不能变成聊天记录的选区/滚动条拖动
         if (activeGroupModal != null) {
             activeGroupModal.ensureLayout();
@@ -2795,6 +2806,10 @@ if (quotePressPending
         if (imageViewer.visible) return imageViewer.mouseReleased();
         if (emojiPanel.visible && emojiPanel.isScrollbarDragging()) {
             emojiPanel.endScrollbarDrag();
+            return true;
+        }
+        if (quickChatPanel.visible && quickChatPanel.isScrollbarDragging()) {
+            quickChatPanel.endScrollbarDrag();
             return true;
         }
         // 群聊模态层优先：释放只用于模态输入框结束拖选
@@ -3545,27 +3560,26 @@ boolean selDrag = textSelection.isDragActive();
         }
 
         String time = LocalTime.now().format(TIME_FMT);
-        // 时间放在标题下方居中、缩小一号；顶栏高 24，标题从 y+4 开始，时间从 y+14 开始，
-        // 0.72 倍缩放后底边约 21，给分隔线留 2px，不会压出顶栏。
-        g.getMatrices().pushMatrix();
-        g.getMatrices().translate(panelX + panelW / 2f, ty + 14f);
-        g.getMatrices().scale(0.72f, 0.72f);
-        g.drawText(textRenderer, time, -textRenderer.getWidth(time) / 2, 0,
-            ChatBubbleTheme.alphaBlend(c().timeColor(), c255), false);
-        g.getMatrices().popMatrix();
+        if (client.getWindow().getScaleFactor() <= 2) {
+            // 低 GUI 缩放下位图字体不能小数缩放：实测实际 GUI scale=2 时 0.72 倍仍会掉笔画
+            // （“13:13” 末位看不清）；GUI scale ≤2 时用原生字号 + 整数坐标居中。
+            g.drawText(textRenderer, time, panelX + panelW / 2 - textRenderer.getWidth(time) / 2, ty + 13,
+                ChatBubbleTheme.alphaBlend(c().timeColor(), c255), false);
+        } else {
+            g.getMatrices().pushMatrix();
+            g.getMatrices().translate(panelX + panelW / 2f, ty + 14f);
+            g.getMatrices().scale(0.72f, 0.72f);
+            g.drawText(textRenderer, time, -textRenderer.getWidth(time) / 2, 0,
+                ChatBubbleTheme.alphaBlend(c().timeColor(), c255), false);
+            g.getMatrices().popMatrix();
+        }
 
         boolean hoverClose = mouseX >= closeOuterX && mouseX <= closeOuterX + ICON_S + 1
             && mouseY >= closeOuterY && mouseY <= closeOuterY + ICON_S + 1;
         drawTitleIconButton(g, closeOuterX, closeOuterY, panelAlpha, hoverClose);
-        // 关闭符号放大 1.5 倍，并围绕按钮几何中心绘制，避免字体 bear 偏移。
-        int closeCx = closeOuterX + (ICON_S + 1) / 2;
-        int closeCy = closeOuterY + (ICON_S + 1) / 2;
-        g.getMatrices().pushMatrix();
-        g.getMatrices().translate(closeCx + 0.5f, closeCy + 0.5f);
-        g.getMatrices().scale(1.5f, 1.5f);
-        g.drawText(textRenderer, "✕", -textRenderer.getWidth("✕") / 2, -textRenderer.fontHeight / 2,
-            ChatBubbleTheme.alphaBlend(c().closeText(), c255), false);
-        g.getMatrices().popMatrix();
+        drawCenteredCloseGlyph(g, textRenderer, closeOuterX + (ICON_S + 1) / 2f,
+            closeOuterY + (ICON_S + 1) / 2f, 1.5f,
+            ChatBubbleTheme.alphaBlend(c().closeText(), c255));
     }
 
     /** 标题栏小图标按钮（群视图的齿轮 / 右侧关闭键）的**圆角**底：
@@ -4590,11 +4604,14 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
 
         if (msg.replyContent() != null) {
             int quoteMaxW = panelW - PAD * 2 - Appearance.avatarSize() - 24;
-            String quoteText = "↳ " + msg.replySender() + ": " + msg.replyContent();
-            // 省略号必须算进可用宽度：先 trim 再拼 "..." 会让文本比底框宽 3 个点。
-            String quoteDisplay = ellipsize(quoteText, Math.max(8, (int)((quoteMaxW - 8 * s) / s)));
+            int quotePad = 4;
+            int quotePrefix = QUOTE_ICON_W + QUOTE_ICON_GAP;
+            String quoteText = msg.replySender() + ": " + msg.replyContent();
+            // 省略号必须算进可用宽度：先截断再拼 "..." 会让文本比底框宽 3 个点。
+            String quoteDisplay = ellipsize(quoteText,
+                Math.max(8, (int)((quoteMaxW - (quotePad * 2 + quotePrefix) * s) / s)));
             int quoteTextW = (int)(textRenderer.getWidth(quoteDisplay) * s);
-            int quoteW = Math.min(quoteTextW + (int)(8 * s), quoteMaxW);
+            int quoteW = Math.min(quoteTextW + (int)((quotePad * 2 + quotePrefix) * s), quoteMaxW);
             int quoteH = Math.max(1, (int)((textRenderer.fontHeight + 4) * s));
             int quoteY = bubbleY + bubbleH + 3;
             int quoteX;
@@ -4605,9 +4622,14 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
         RoundRectRenderer.fill(g, quoteX, quoteY, quoteX + quoteW, quoteY + quoteH, ChatBubbleClientSetup.config().bubbleCornerRadius() * s, ChatBubbleTheme.alphaBlend(c().contextHover(), (int)(255 * alpha)));
             // 点它跳到被引用的原消息（命中矩形与气 ?链接 span 同为屏幕坐标
             quoteRects.add(new int[]{quoteX, quoteY, quoteW, quoteH, index});
+            int quoteTextX = quoteX + (int)((quotePad + quotePrefix) * s);
+            int quoteTextY = quoteY + (int)(2 * s);
+            drawQuoteEnterIcon(g, quoteX + Math.round(quotePad * s),
+                quoteY + Math.max(0, Math.round((quoteH - QUOTE_ICON_H * s) / 2f)), s,
+                ChatBubbleTheme.alphaBlend(c().quoteBar(), (int)(255 * alpha)));
             int beforeQuote = textSpans.size();
             g.getMatrices().pushMatrix();
-            g.getMatrices().translate(quoteX + (int)(4 * s), quoteY + (int)(2 * s));
+            g.getMatrices().translate(quoteTextX, quoteTextY);
             if (s != 1f) g.getMatrices().scale(s, s);
             drawSelectableText(g, Text.literal(quoteDisplay).asOrderedText(), 0, 0,
                 ChatBubbleTheme.alphaBlend(c().textSecondary(), (int)(255 * alpha)),
@@ -4616,8 +4638,8 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
             for (int i = beforeQuote; i < textSpans.size(); i++) {
                 TextSpan sp = textSpans.get(i);
                 textSpans.set(i, sp.withPosition(
-                    quoteX + (int)(4 * s) + (int)(sp.x() * s),
-                    quoteY + (int)(2 * s) + (int)(sp.y() * s),
+                    quoteTextX + (int)(sp.x() * s),
+                    quoteTextY + (int)(sp.y() * s),
                     Math.max(1, (int)(sp.w() * s)),
                     Math.max(1, (int)(sp.h() * s))));
             }
@@ -4842,10 +4864,12 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
 
         if (msg.replyContent() != null) {
             int quoteMaxW = panelW - PAD * 2 - Appearance.avatarSize() - 24;
-            String quoteText = "↳ " + msg.replySender() + ": " + msg.replyContent();
-            // 省略号必须算进可用宽度：先 trim 再拼 "..." 会让文本比底框宽 3 个点。
-            String quoteDisplay = ellipsize(quoteText, quoteMaxW - 8);
-            int quoteW = Math.min(textRenderer.getWidth(quoteDisplay) + 8, quoteMaxW);
+            int quotePad = 4;
+            int quotePrefix = QUOTE_ICON_W + QUOTE_ICON_GAP;
+            String quoteText = msg.replySender() + ": " + msg.replyContent();
+            // 省略号必须算进可用宽度：先截断再拼 "..." 会让文本比底框宽 3 个点。
+            String quoteDisplay = ellipsize(quoteText, Math.max(8, quoteMaxW - quotePad * 2 - quotePrefix));
+            int quoteW = Math.min(textRenderer.getWidth(quoteDisplay) + quotePad * 2 + quotePrefix, quoteMaxW);
             int quoteX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - quoteW) : (avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP);
             if (quoteX < panelX + PAD) quoteX = panelX + PAD;
             if (quoteX + quoteW > panelX + panelW - PAD) quoteW = panelX + panelW - PAD - quoteX;
@@ -4853,7 +4877,9 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
                 ChatBubbleTheme.alphaBlend(c().contextHover(), (int) (255 * alpha)));
             // 点它跳到被引用的原消息（无气泡消息同样支持）
             quoteRects.add(new int[]{quoteX, y, quoteW, textRenderer.fontHeight + 4, index});
-            g.drawText(textRenderer, quoteDisplay, quoteX + 4, y + 2,
+            drawQuoteEnterIcon(g, quoteX + quotePad, y + (textRenderer.fontHeight + 4 - QUOTE_ICON_H) / 2, 1f,
+                ChatBubbleTheme.alphaBlend(c().quoteBar(), (int) (255 * alpha)));
+            g.drawText(textRenderer, quoteDisplay, quoteX + quotePad + quotePrefix, y + 2,
                 ChatBubbleTheme.alphaBlend(c().textSecondary(), (int) (255 * alpha)), false);
         }
 
@@ -5324,6 +5350,10 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
 
     private static final int REPLY_BAR_H = 18;
     private static final int BOTTOM_MESSAGE_PAD = 6;
+    /** 引用块左侧回车箭头：逻辑尺寸 11×11，文字前留 3px 间距（见 drawQuoteEnterIcon）。 */
+    private static final int QUOTE_ICON_W = 11;
+    private static final int QUOTE_ICON_H = 11;
+    private static final int QUOTE_ICON_GAP = 3;
 
     private void renderReplyBar(DrawContext g, int mouseX, int mouseY) {
         if (replyTargetIndex < 0) return;
@@ -5363,11 +5393,7 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
             RoundRectRenderer.fill(g, cx + 1, cy + 1, cx + 11, cy + 11, 4f,
                 ChatBubbleTheme.alphaBlend(c().popupHover(), a255));
         }
-        g.getMatrices().pushMatrix();
-        g.getMatrices().translate(cx + 6f, cy + 6f);
-        g.drawText(textRenderer, "✕", -textRenderer.getWidth("✕") / 2,
-            -textRenderer.fontHeight / 2, c().closeText(), false);
-        g.getMatrices().popMatrix();
+        drawCenteredCloseGlyph(g, textRenderer, cx + 6f, cy + 6f, 1f, c().closeText());
     }
 
     private boolean isMouseOverReplyCancel(double mx, double my) {
@@ -5961,11 +5987,17 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
             2f, arrowBg);
         int arrowColor = ChatBubbleTheme.alphaBlend(
             hoverEditorArrow ? c().nameColor() : c().textMuted(), a255);
+        // 边框保持原来的 6px（内层 4×4）不变，只在边框内把箭头画大：
+        // 不再缩放 9px 的 “^” 位图字形（0.5 倍只有 2.5×1.5 逻辑像素；放大成小数在 2×/4× 下
+        // 会丢笔画或发糊）。改按逻辑像素直接画一个 3×2 的 ∧：在 4×4 内层里左右各留 0.5、
+        // 上下各留 1 逻辑像素，所有偶数 GUI 缩放下都是整数物理像素，清晰且比原 “^” 更大。
+        int arrowX = ar[0] + 1;
+        int arrowY = ar[1] + 2;
         g.getMatrices().pushMatrix();
-        g.getMatrices().translate(ar[0] + ar[2] / 2f, ar[1] + ar[3] / 2f);
-        g.getMatrices().scale(0.5f, 0.5f);
-        g.drawText(textRenderer, "^", -textRenderer.getWidth("^") / 2,
-            -textRenderer.fontHeight / 2, arrowColor, false);
+        g.getMatrices().translate(0.5f, 0f);
+        g.fill(arrowX + 1, arrowY, arrowX + 2, arrowY + 1, arrowColor);
+        g.fill(arrowX, arrowY + 1, arrowX + 1, arrowY + 2, arrowColor);
+        g.fill(arrowX + 2, arrowY + 1, arrowX + 3, arrowY + 2, arrowColor);
         g.getMatrices().popMatrix();
     }
 
@@ -6014,6 +6046,47 @@ boolean showAvatar = !(ChatBubbleClientSetup.config().hideRepeatedAvatars() != n
         } else {
             ColoredTextureRenderer.drawTinted(g, tex, x, y, size, size, 0f, 0f, size, size, size, size, argb);
         }
+    }
+
+    /**
+     * 居中画 “✕” 字形（标题/回复条/图片预览/表情包/图片查看器/自定义词条等所有关闭按钮共用）。
+     * 默认字体的 “✕” 墨迹中心比度量框中心偏左上 0.25 字体单位；按 scale 缩放前补
+     * {@code 0.25 * scale} 逻辑像素，让墨迹包围盒（而不是度量框）落在 (centerX, centerY)。
+     */
+    public static void drawCenteredCloseGlyph(DrawContext g, net.minecraft.client.font.TextRenderer font, float centerX, float centerY,
+                                              float scale, int color) {
+        g.getMatrices().pushMatrix();
+        g.getMatrices().translate(centerX + 0.25f * scale, centerY + 0.25f * scale);
+        if (scale != 1f) g.getMatrices().scale(scale, scale);
+        g.drawText(font, "✕", -font.getWidth("✕") / 2, -font.fontHeight / 2, color, false);
+        g.getMatrices().popMatrix();
+    }
+
+    /**
+     * 居中画几何 “+”（默认字体的 "+" 笔画只有 1px 且基线偏上，小按钮里用两条粗短条按中心线画）。
+     * 横条 [cx-arm, cx+arm) × 2px，竖条 [cy-arm, cy+arm) × 2px，严格以 (cx, cy) 为中心。
+     */
+    public static void drawCenteredPlus(DrawContext g, int cx, int cy, int arm, int thick, int color) {
+        int h0 = cy - thick / 2;
+        RoundRectRenderer.fill(g, cx - arm, h0, cx + arm, h0 + thick, 1f, color);
+        int v0 = cx - thick / 2;
+        RoundRectRenderer.fill(g, v0, cy - arm, v0 + thick, cy + arm, 1f, color);
+    }
+
+    /**
+     * 引用块的“回车”箭头（↳）：原 Unicode 字形细且垂直偏上，改为 11×11 抗锯齿图标
+     * （轮廓由 {@link RoundRectRenderer#drawQuoteEnter} 烘焙；粗笔画、圆头圆角）。
+     * 颜色由调用方传入（主题强调色 {@code c.quoteBar()}），并在引用条高度内垂直居中。
+     * 注意：BEIGE 主题的 {@code iconHover} 是浅米色（#D5D0B8，用作默认气泡/悬停底），
+     * 不是强调色；真正的主题强调色统一取 {@code quoteBar()}（BEIGE=#A66B24）。
+     */
+    private static void drawQuoteEnterIcon(DrawContext g, int x, int y, float scale, int color) {
+        if (((color >>> 24) & 0xFF) <= 1) return;
+        g.getMatrices().pushMatrix();
+        g.getMatrices().translate(x, y);
+        if (scale != 1f) g.getMatrices().scale(scale, scale);
+        RoundRectRenderer.drawQuoteEnter(g, 0, 0, QUOTE_ICON_W, color);
+        g.getMatrices().popMatrix();
     }
 
     private void drawPlayerHead(DrawContext g, Identifier skin, int x, int y, int baseSize, int hatSize, float alpha) {

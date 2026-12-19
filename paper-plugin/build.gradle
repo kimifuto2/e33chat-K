@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'com.niuqu.chatbubble'
-version = '3.2.3'
+version = '3.3.0'
 
 // 只用于产物名（E33ChatPaper-1.21.11-3.2.3.jar）与 manifest，让三个分支（1.21.11 / 26.3 / 26.2）
 // 的插件 jar 一眼可分。paper-* 各自的 mc26.3 / mc26.2 分支用 26.3 / 26.2 覆盖这个值。

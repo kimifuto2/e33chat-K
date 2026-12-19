@@ -3,11 +3,14 @@ import com.niuqu.chatbubble.texture.UiTextureManager;
 import com.niuqu.chatbubble.texture.ColoredTextureRenderer;
 import com.niuqu.chatbubble.render.ChatBubbleTheme;
 import com.niuqu.chatbubble.ChatBubbleScreen;
+import com.niuqu.chatbubble.ChatBubbleClientSetup;
+import com.niuqu.chatbubble.render.Animation;
 import com.niuqu.chatbubble.store.RecentEmojiStore;
 
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.text.Text;
+import net.minecraft.util.Util;
 import net.minecraft.util.math.MathHelper;
 
 import java.util.List;
@@ -15,6 +18,17 @@ import java.util.List;
 public class ChatEmojiPanel {
     private static final int PANEL_H = 132;
     private static final int TAB_H = 18;
+    private static final int TAB_COUNT = 3;
+    /** 选中块 / 标签可点区域在顶栏内上下各留 2 个逻辑像素（贴着分隔线会显得脏）。 */
+    private static final int TAB_PAD_Y = 2;
+    /** 顶栏切换动画：面板宽度/位置 + 滑动胶囊 190ms（easeOutCubic）。 */
+    private static final long TAB_ANIM_MS = 190L;
+    /** 内容 fade-through：旧内容 60ms 淡出（完全退场后再进入），随后新内容用 125ms 淡入并从 tab 方向滑入 4px。 */
+    private static final long TAB_CONTENT_OUT_MS = 60L;
+    private static final long TAB_CONTENT_IN_DELAY_MS = TAB_CONTENT_OUT_MS;
+    private static final long TAB_CONTENT_IN_MS = 125L;
+    /** 顶栏标签文字相对原字体缩小：18px 顶栏里 9px 原字号偏大，选中块留边后只剩 14px 高。 */
+    private static final float TAB_LABEL_SCALE = 0.75f;
     private static final int COLS = 9;
     private static final int SLOT = 18;
     private static final int EMOJI_RECENT_MAX = 18;
@@ -37,7 +51,8 @@ public class ChatEmojiPanel {
 
     // 表情列数随实际宽度收缩（SLOT 不变）
     private static int gridCols(int pw) {
-        return Math.max(1, (pw - 8) / SLOT);
+        // 右侧预留 12px 滚动条槽（4px 左边距 + 内容 + 6px 间隙 + 2px 滚动条 + 4px 右边距）。
+        return Math.max(1, (pw - 16) / SLOT);
     }
 
     // 弹层 x 夹在聊天面板内且不超屏幕左右（表情/快捷/搜索共用模式）
@@ -45,6 +60,45 @@ public class ChatEmojiPanel {
         int screenW = net.minecraft.client.MinecraftClient.getInstance().getWindow().getScaledWidth();
         int max = Math.min(panelX + panelW - pw - 2, screenW - pw - 2);
         return MathHelper.clamp(px, Math.min(panelX + 2, max), max);
+    }
+
+    private static int naturalWidth(int tabIndex) {
+        // +16：左右各 4px 边距之外，右侧多留 8px 给滚动条（内容右缘 pw-12，滚动条 pw-6..pw-4，间隙 6px）。
+        return tabIndex == 1 ? KAO_COLS * KAO_COL_W + 16
+            : tabIndex == 2 ? EMOTE_COLS * EMOTE_SLOT + 16 : COLS * SLOT + 16;
+    }
+
+    private static int panelWidthFor(int tabIndex, int panelW) {
+        return fitWidth(naturalWidth(tabIndex), panelW);
+    }
+
+    private static int panelLeftFor(int pw, int panelX, int panelW, int iconS, int pad) {
+        int sendX = panelX + panelW - pad - iconS + 2;
+        return clampX(sendX + iconS / 2 - pw / 2, pw, panelX, panelW);
+    }
+
+    /** 当前帧渲染/命中应使用的面板宽度（动画中取插值结果；首帧/未初始化取目标值）。 */
+    private float currentPanelW(int panelW) {
+        return uiGeomInit ? animPw : panelWidthFor(tab, panelW);
+    }
+
+    private float currentPanelX(int panelX, int panelW, int iconS, int pad) {
+        if (uiGeomInit) return animPx;
+        int pw = panelWidthFor(tab, panelW);
+        return panelLeftFor(pw, panelX, panelW, iconS, pad);
+    }
+
+    private static boolean animationOn() {
+        return ChatBubbleClientSetup.config().animationEnabled();
+    }
+
+    private void resetTabAnimation() {
+        uiGeomInit = false;
+        tabAnimating = false;
+        contentAnimating = false;
+        prevTab = -1;
+        suppressScrollbar = false;
+        lastPillValid = false;
     }
 
     private static final int HEADER_H = 18;
@@ -369,6 +423,24 @@ public class ChatEmojiPanel {
 
     private boolean scrollbarDragging;
     private int sbTrackX, sbTrackY, sbTrackH, sbThumbH, sbMaxScroll;
+    /** 顶栏切换动画状态。tab 永远是目标标签；animPx/animPw 是当前帧绘制的面板几何。 */
+    private boolean uiGeomInit;
+    private boolean tabAnimating;
+    private long tabAnimStartMs;
+    private float tabFromPx, tabFromPw;
+    private float animPx, animPw;
+    /** 选中胶囊独立于面板宽度插值：从旧 tab 的胶囊矩形滑到新 tab 的目标矩形。 */
+    private float tabFromPillL, tabFromPillR;
+    private int lastPillL, lastPillR;
+    private boolean lastPillValid;
+    /** 内容 fade-through：prevTab/prevScroll 是淡出中的旧标签及其滚动位置。 */
+    private boolean contentAnimating;
+    private long contentAnimStartMs;
+    private int prevTab = -1;
+    private int prevScroll;
+    private int contentDir;
+    /** 淡出旧内容时临时禁止 drawScrollbar 写 sb* 字段，避免污染新标签的滚动条命中。 */
+    private boolean suppressScrollbar;
 
     /** Screen 注入的关闭请求钩子（播放关闭动画）；null 时直接隐藏（D07-6）。 */
     public Runnable closeRequest;
@@ -381,16 +453,61 @@ public class ChatEmojiPanel {
     public void render(DrawContext g, int mouseX, int mouseY,
             TextRenderer font, ChatBubbleTheme.Colors c,
             int panelX, int panelW, int barTop, int iconS, int pad, float alpha) {
-        if (!visible) return;
+        if (!visible) { resetTabAnimation(); return; }
         int a255 = (int) (255 * alpha);
-        int sendX = panelX + panelW - pad - iconS + 2;
-
-        boolean isKaomoji = tab == 1;
-        boolean isCustom = tab == 2;
-        int natural = isKaomoji ? KAO_COLS * KAO_COL_W + 8
-            : isCustom ? EMOTE_COLS * EMOTE_SLOT + 8 : COLS * SLOT + 8;
-        int pw = fitWidth(natural, panelW);
-        int px = clampX(sendX + iconS / 2 - pw / 2, pw, panelX, panelW);
+        long now = Util.getMeasuringTimeMs();
+        int targetW = panelWidthFor(tab, panelW);
+        int targetX = panelLeftFor(targetW, panelX, panelW, iconS, pad);
+        if (!uiGeomInit) {
+            animPx = targetX;
+            animPw = targetW;
+            uiGeomInit = true;
+        }
+        int pw, px, pillL, pillR;
+        if (!animationOn()) {
+            tabAnimating = false;
+            contentAnimating = false;
+            prevTab = -1;
+            animPx = targetX;
+            animPw = targetW;
+            pw = Math.round(animPw);
+            px = Math.round(animPx);
+            int[] b = tabBounds(px, pw);
+            pillL = b[tab] + 2;
+            pillR = b[tab + 1] - 2;
+        } else if (tabAnimating) {
+            float t = MathHelper.clamp((now - tabAnimStartMs) / (float) TAB_ANIM_MS, 0f, 1f);
+            float e = Animation.easeOutCubic(t);
+            animPx = tabFromPx + (targetX - tabFromPx) * e;
+            animPw = tabFromPw + (targetW - tabFromPw) * e;
+            // 胶囊的目标矩形按目标面板几何算；动画期间从旧胶囊矩形独立滑到新胶囊矩形。
+            int[] tb = tabBounds(targetX, targetW);
+            float toL = tb[tab] + 2;
+            float toR = tb[tab + 1] - 2;
+            pillL = Math.round(tabFromPillL + (toL - tabFromPillL) * e);
+            pillR = Math.round(tabFromPillR + (toR - tabFromPillR) * e);
+            if (t >= 1f) {
+                tabAnimating = false;
+                animPx = targetX;
+                animPw = targetW;
+                pillL = Math.round(toL);
+                pillR = Math.round(toR);
+            }
+            pw = Math.round(animPw);
+            px = Math.round(animPx);
+        } else {
+            // 窗口缩放 / 聊天面板宽度变化时，非动画态直接跟随目标几何。
+            animPx = targetX;
+            animPw = targetW;
+            pw = Math.round(animPw);
+            px = Math.round(animPx);
+            int[] b = tabBounds(px, pw);
+            pillL = b[tab] + 2;
+            pillR = b[tab + 1] - 2;
+        }
+        lastPillL = pillL;
+        lastPillR = pillR;
+        lastPillValid = true;
         int py = Math.max(2, barTop - PANEL_H - 4);
 
         String[] tabLabels = {
@@ -398,34 +515,150 @@ public class ChatEmojiPanel {
             Text.translatable("e33chat.emoji.tab_kaomoji").getString(),
             Text.translatable("e33chat.emoji.tab_custom").getString()
         };
-        int tabW = pw / tabLabels.length;
+        // 绘制、标签居中、点击命中共用这一组边界（把整条顶栏按 round 分成首尾相接的三块）。
+        int[] tabBounds = tabBounds(px, pw);
+        int tabTop = tabTop(py);
+        int tabBottom = tabBottom(py);
         int panelBg = ChatBubbleTheme.alphaBlend(c.popupBg(), a255);
         int border = ChatBubbleTheme.alphaBlend(c.divider(), a255);
         com.niuqu.chatbubble.render.RoundRectRenderer.panel(g, px, py, pw, PANEL_H, 9f, panelBg, border);
-        for (int t = 0; t < tabLabels.length; t++) {
-            int tx = px + t * tabW;
-            if (t == tab)
-                com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, tx + 2, py + 2, tx + tabW - 2, py + TAB_H, 6f,
-                    ChatBubbleTheme.alphaBlend(c.inputBg(), a255));
-            String label = tabLabels[t];
-            g.drawText(font, label,
-                tx + tabW / 2 - font.getWidth(label) / 2,
-                py + (TAB_H - font.fontHeight) / 2 + 2,
-                ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
+        if (pillR - pillL > 2) {
+            com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, pillL, tabTop, pillR, tabBottom, 6f,
+                ChatBubbleTheme.alphaBlend(c.inputBg(), a255));
         }
-        g.fill(px + 4, py + TAB_H, px + pw - 4, py + TAB_H + 1,
-            ChatBubbleTheme.alphaBlend(c.divider(), a255));
-
+        for (int t = 0; t < tabLabels.length; t++) {
+            int left = tabBounds[t];
+            int right = tabBounds[t + 1];
+            drawTabLabel(g, font, c, t, t == tab, tabLabels[t], left, right, tabTop, tabBottom, alpha);
+        }
         int cy = py + TAB_H + 1;
         int ch = PANEL_H - TAB_H - 1;
+        int contentTotalH = tab == 1 ? kaoContentHeight(KAO_COLS)
+            : tab == 2 ? emoteContentHeight(pw) : emojiContentHeight(gridCols(pw));
+        // 有滚动条时，顶部分隔线也在滚动条槽前停下，不与滚动条相接/重叠。
+        int dividerRight = px + pw - (contentTotalH > ch ? 12 : 4);
+        g.fill(px + 4, py + TAB_H, dividerRight, py + TAB_H + 1,
+            ChatBubbleTheme.alphaBlend(c.divider(), a255));
 
-        if (isKaomoji) {
+        if (contentAnimating && prevTab >= 0
+            && now - contentAnimStartMs >= TAB_CONTENT_OUT_MS + TAB_CONTENT_IN_MS) {
+            contentAnimating = false;
+            prevTab = -1;
+        }
+        if (contentAnimating && prevTab >= 0) {
+            long elapsed = now - contentAnimStartMs;
+            float outT = MathHelper.clamp(elapsed / (float) TAB_CONTENT_OUT_MS, 0f, 1f);
+            if (outT < 1f) {
+                float oldAlpha = alpha * (1f - outT * outT);
+                int savedScroll = scroll;
+                boolean savedSuppress = suppressScrollbar;
+                scroll = prevScroll;
+                suppressScrollbar = true;
+                renderTabContent(g, prevTab, -9999, -9999, font, c, px, cy, pw, ch, oldAlpha);
+                scroll = savedScroll;
+                suppressScrollbar = savedSuppress;
+            }
+            float inT = MathHelper.clamp((elapsed - TAB_CONTENT_IN_DELAY_MS) / (float) TAB_CONTENT_IN_MS, 0f, 1f);
+            if (inT > 0f) {
+                float e = Animation.easeOutCubic(inT);
+                float offsetX = contentDir * 4f * (1f - e);
+                g.getMatrices().pushMatrix();
+                g.getMatrices().translate(offsetX, 0f);
+                renderTabContent(g, tab, mouseX, mouseY, font, c, px, cy, pw, ch, alpha * e);
+                g.getMatrices().popMatrix();
+            }
+        } else {
+            renderTabContent(g, tab, mouseX, mouseY, font, c, px, cy, pw, ch, alpha);
+        }
+    }
+
+    private void renderTabContent(DrawContext g, int tabIndex, int mouseX, int mouseY,
+            TextRenderer font, ChatBubbleTheme.Colors c,
+            int px, int cy, int pw, int ch, float alpha) {
+        if (alpha <= 0.003f) return;
+        if (tabIndex == 1) {
             renderKaomojiList(g, mouseX, mouseY, font, c, px, cy, pw, ch, alpha);
-        } else if (isCustom) {
+        } else if (tabIndex == 2) {
             renderEmoteGrid(g, mouseX, mouseY, font, c, px, cy, pw, ch, alpha);
         } else {
             renderEmojiGrid(g, mouseX, mouseY, font, c, px, cy, pw, ch, gridCols(pw), alpha);
         }
+    }
+
+    /**
+     * 三个标签共用的水平边界：{ [0]=px, [1], [2], [3]=px+pw }。
+     * 旧实现用 pw/3 截断，右侧余数不属于任何标签（点击会落到 t=3 被丢弃，标签中心也会偏）。
+     * 改为 round 分配余数后，三块首尾相接覆盖整条顶栏，且绘制与点击用同一份数组。
+     */
+    private static int[] tabBounds(int px, int pw) {
+        int[] bounds = new int[TAB_COUNT + 1];
+        for (int i = 0; i <= TAB_COUNT; i++) {
+            bounds[i] = px + Math.round(pw * i / (float) TAB_COUNT);
+        }
+        return bounds;
+    }
+
+    private static int tabTop(int py) { return py + TAB_PAD_Y; }
+    private static int tabBottom(int py) { return py + TAB_H - TAB_PAD_Y; }
+
+    /** 与绘制共用边界：只有落在 [tabTop, tabBottom) × [left, right) 内才算点中标签。 */
+    private static int tabAt(int mx, int[] bounds) {
+        for (int t = 0; t < TAB_COUNT; t++) {
+            if (mx >= bounds[t] && mx < bounds[t + 1]) return t;
+        }
+        return -1;
+    }
+
+    /** 模组自带的 Fluent 彩色笑脸（emoji.png 第 3 格 😄，PUA 字形；白基色下保留原彩色）。 */
+    private static String coloredTabEmoji() {
+        return EMOTES[2];
+    }
+
+    /** 去掉旧标签开头无色的 Unicode 😊（U+1F60A）及紧跟的空格/变体选择符，后面改画彩色 PUA 字形。 */
+    private static String stripLeadingTabEmoji(String label) {
+        String s = label == null ? "" : label;
+        int i = 0;
+        while (i < s.length()) {
+            int cp = s.codePointAt(i);
+            if (cp == 0x1F60A || cp == 0xFE0F || Character.isWhitespace(cp)) {
+                i += Character.charCount(cp);
+                continue;
+            }
+            break;
+        }
+        return s.substring(i);
+    }
+
+    /**
+     * 画单个标签。第 0 个标签的彩色笑脸按原生高度单独用白色基色绘制（否则会被标签文字色 tint 成
+     * 暗色/单色），文字统一按 {@link #TAB_LABEL_SCALE} 缩小；其余两个标签整段文字按同一比例缩小。
+     */
+    private void drawTabLabel(DrawContext g, TextRenderer font, ChatBubbleTheme.Colors c, int index, boolean selected,
+                              String rawLabel, int left, int right, int top, int bottom, float alpha) {
+        int a255 = (int) (255 * alpha);
+        // 选中标签用主文字色、未选中用次文字色：滑动胶囊经过时选中状态的层次更清楚。
+        int textColor = ChatBubbleTheme.alphaBlend(selected ? c.textPrimary() : c.textSecondary(), a255);
+        boolean withIcon = index == 0;
+        String text = withIcon ? stripLeadingTabEmoji(rawLabel) : rawLabel;
+        float textScale = TAB_LABEL_SCALE;
+        float scaledTextW = font.getWidth(text) * textScale;
+        float naturalIconW = withIcon ? font.getWidth(coloredTabEmoji()) : 0f;
+        float iconGap = withIcon ? 3f : 0f;
+        float contentW = naturalIconW + iconGap + scaledTextW;
+        float centerY = (top + bottom) / 2f;
+        float startX = left + ((right - left) - contentW) / 2f;
+
+        if (withIcon) {
+            g.getMatrices().pushMatrix();
+            g.getMatrices().translate(startX, centerY - font.fontHeight / 2f);
+            g.drawText(font, coloredTabEmoji(), 0, 0, ChatBubbleTheme.alphaBlend(0xFFFFFFFF, a255), false);
+            g.getMatrices().popMatrix();
+        }
+        g.getMatrices().pushMatrix();
+        g.getMatrices().translate(startX + naturalIconW + iconGap, centerY - font.fontHeight * textScale / 2f);
+        g.getMatrices().scale(textScale, textScale);
+        g.drawText(font, text, 0, 0, textColor, false);
+        g.getMatrices().popMatrix();
     }
 
     private void renderEmoteGrid(DrawContext g, int mouseX, int mouseY,
@@ -433,7 +666,7 @@ public class ChatEmojiPanel {
             int px, int cy, int pw, int ch, float alpha) {
         int a255 = (int) (255 * alpha);
         java.util.List<java.io.File> emotes = EmoteStore.list();
-        int cols = Math.max(1, (pw - 8) / EMOTE_SLOT);
+        int cols = Math.max(1, (pw - 16) / EMOTE_SLOT);
         int n = emotes.size() + 1; // +1 add slot
         int rows = (n + cols - 1) / cols;
         int totalH = rows * EMOTE_SLOT + 4;
@@ -451,7 +684,8 @@ public class ChatEmojiPanel {
             boolean hover = mouseX >= ex && mouseX <= ex + EMOTE_SLOT - 1
                 && mouseY >= ey && mouseY <= ey + EMOTE_SLOT - 1;
             if (hover)
-                com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, ex, ey, ex + (EMOTE_SLOT - 1), ey + (EMOTE_SLOT - 1), 4f, com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), (int)(255 * alpha)));
+                // 悬停底色铺满整个 26×26 格子，避免图片与加号相对悬停底偏移 0.5 逻辑像素。
+                com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, ex, ey, ex + EMOTE_SLOT, ey + EMOTE_SLOT, 4f, com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), (int)(255 * alpha)));
             if (i < emotes.size()) {
                 java.io.File f = emotes.get(i);
                 net.minecraft.util.Identifier tex = EmoteStore.texture(f);
@@ -463,30 +697,20 @@ public class ChatEmojiPanel {
                         ey + (EMOTE_SLOT - font.fontHeight) / 2,
                         com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textMuted(), a255), false);
                 if (hover) {
-                    // 与发送图片的删除键完全同构：外圈 1px + 内层圆角底 + 字形真居中。
+                    // 与发送图片预览删除键一致：单层圆角底色，✕ 字形居中。
                     int bs = 10;
                     int bx = ex + EMOTE_SLOT - bs;
                     int by = ey;
-                    com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, bx, by, bx + bs, by + bs, 4f,
-                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textMuted(), a255));
-                    com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, bx + 1, by + 1, bx + bs - 1, by + bs - 1, 3f,
-                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.inputBg(), a255));
                     boolean closeHover = mouseX >= bx && mouseX <= bx + bs
                         && mouseY >= by && mouseY <= by + bs;
-                    if (closeHover) {
-                        com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, bx + 1, by + 1, bx + bs - 1, by + bs - 1, 3f,
-                            com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.popupHover(), a255));
-                    }
-                    g.getMatrices().pushMatrix();
-                    g.getMatrices().translate(bx + bs / 2f, by + bs / 2f);
-                    g.drawText(font, "✕", -font.getWidth("✕") / 2, -font.fontHeight / 2,
-                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.closeText(), a255), false);
-                    g.getMatrices().popMatrix();
+                    com.niuqu.chatbubble.render.RoundRectRenderer.fill(g, bx, by, bx + bs, by + bs, 3f,
+                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(closeHover ? c.closeHoverBg() : c.closeBg(), a255));
+                    ChatBubbleScreen.drawCenteredCloseGlyph(g, font, bx + bs / 2f, by + bs / 2f, 1f,
+                        com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.closeText(), a255));
                 }
             } else {
-                g.drawText(font, "+", ex + EMOTE_SLOT / 2 - 3,
-                    ey + (EMOTE_SLOT - font.fontHeight) / 2,
-                    com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
+                ChatBubbleScreen.drawCenteredPlus(g, ex + EMOTE_SLOT / 2, ey + EMOTE_SLOT / 2, 5, 2,
+                    com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textPrimary(), a255));
             }
         }
         g.disableScissor();
@@ -496,6 +720,8 @@ public class ChatEmojiPanel {
 
     private void drawScrollbar(DrawContext g, ChatBubbleTheme.Colors c,
             int px, int pw, int cy, int ch, int totalH, int scroll, int maxScroll, float alpha) {
+        // 旧标签淡出时只画网格，不画它的滚动条，也不要把 sb* 命中数据覆盖成旧内容。
+        if (suppressScrollbar) return;
         sbMaxScroll = 0;
         if (totalH <= ch || maxScroll <= 0) return;
         int trackX = px + pw - SCROLLBAR_INSET_X;
@@ -523,7 +749,7 @@ public class ChatEmojiPanel {
     }
 
     private static int emoteContentHeight(int pw) {
-        int cols = Math.max(1, (pw - 8) / EMOTE_SLOT);
+        int cols = Math.max(1, (pw - 16) / EMOTE_SLOT);
         int n = EmoteStore.list().size() + 1;
         return ((n + cols - 1) / cols) * EMOTE_SLOT + 4;
     }
@@ -583,8 +809,8 @@ public class ChatEmojiPanel {
                 com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textSecondary(), a255), false);
             int lineX = px + 6 + font.getWidth(recentTitle) + 6;
             int lineY = y + HEADER_H / 2;
-            if (lineX < px + pw - 6) {
-                g.fill(lineX, lineY, px + pw - 6, lineY + 1,
+            if (lineX < px + pw - 12) {
+                g.fill(lineX, lineY, px + pw - 12, lineY + 1,
                     com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.divider(), a255));
             }
         }
@@ -606,8 +832,8 @@ public class ChatEmojiPanel {
                     com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textSecondary(), a255), false);
                 int lineX = px + 6 + font.getWidth(title) + 6;
                 int lineY = y + HEADER_H / 2;
-                if (lineX < px + pw - 6) {
-                    g.fill(lineX, lineY, px + pw - 6, lineY + 1,
+                if (lineX < px + pw - 12) {
+                    g.fill(lineX, lineY, px + pw - 12, lineY + 1,
                         com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.divider(), a255));
                 }
             }
@@ -660,7 +886,7 @@ public class ChatEmojiPanel {
 
     private static int kaoIndexAt(int mx, int my, int px, int cy, int pw, int scroll) {
         int cols = KAO_COLS;
-        int colW = (pw - 8) / cols;
+        int colW = (pw - 16) / cols;
         int y = cy + 2 - scroll;
         y += KAO_HEADER_H;
         List<String> recent = recentKaomoji();
@@ -691,7 +917,7 @@ public class ChatEmojiPanel {
             int px, int cy, int pw, int ch, float alpha) {
         int a255 = (int) (255 * alpha);
         int kCols = KAO_COLS;
-        int kColW = (pw - 8) / kCols;
+        int kColW = (pw - 16) / kCols;
         int totalH = kaoContentHeight(kCols);
         int maxScroll = Math.max(0, totalH - ch + 4);
         scroll = MathHelper.clamp(scroll, 0, maxScroll);
@@ -705,8 +931,8 @@ public class ChatEmojiPanel {
                 com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textSecondary(), a255), false);
             int lineX = px + 6 + font.getWidth(recentTitle) + 6;
             int lineY = y + KAO_HEADER_H / 2;
-            if (lineX < px + pw - 6) {
-                g.fill(lineX, lineY, px + pw - 6, lineY + 1,
+            if (lineX < px + pw - 12) {
+                g.fill(lineX, lineY, px + pw - 12, lineY + 1,
                     com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.divider(), a255));
             }
         }
@@ -727,8 +953,8 @@ public class ChatEmojiPanel {
                     com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.textSecondary(), a255), false);
                 int lineX = px + 6 + font.getWidth(title) + 6;
                 int lineY = y + KAO_HEADER_H / 2;
-                if (lineX < px + pw - 6) {
-                    g.fill(lineX, lineY, px + pw - 6, lineY + 1,
+                if (lineX < px + pw - 12) {
+                    g.fill(lineX, lineY, px + pw - 12, lineY + 1,
                         com.niuqu.chatbubble.render.ChatBubbleTheme.alphaBlend(c.divider(), a255));
                 }
             }
@@ -801,11 +1027,8 @@ public class ChatEmojiPanel {
         if (!visible) return false;
         boolean isKaomoji = tab == 1;
         boolean isCustom = tab == 2;
-        int natural = isKaomoji ? KAO_COLS * KAO_COL_W + 8
-            : isCustom ? EMOTE_COLS * EMOTE_SLOT + 8 : COLS * SLOT + 8;
-        int pw = fitWidth(natural, panelW);
-        int sendX = panelX + panelW - pad - iconS + 2;
-        int px = clampX(sendX + iconS / 2 - pw / 2, pw, panelX, panelW);
+        int pw = Math.round(currentPanelW(panelW));
+        int px = Math.round(currentPanelX(panelX, panelW, iconS, pad));
         int py = Math.max(2, barTop - PANEL_H - 4);
         if (mx < px || mx > px + pw || my < py || my > py + PANEL_H) return false;
         int cy = py + TAB_H + 1;
@@ -833,11 +1056,8 @@ public class ChatEmojiPanel {
 
     public boolean isInsidePanel(int mx, int my, int panelX, int panelW, int barTop, int iconS, int pad) {
         if (!visible) return false;
-        int natural = tab == 1 ? KAO_COLS * KAO_COL_W + 8
-            : tab == 2 ? EMOTE_COLS * EMOTE_SLOT + 8 : COLS * SLOT + 8;
-        int pw = fitWidth(natural, panelW);
-        int sendX = panelX + panelW - pad - iconS + 2;
-        int px = clampX(sendX + iconS / 2 - pw / 2, pw, panelX, panelW);
+        int pw = Math.round(currentPanelW(panelW));
+        int px = Math.round(currentPanelX(panelX, panelW, iconS, pad));
         int py = Math.max(2, barTop - PANEL_H - 4);
         return mx >= px && mx <= px + pw && my >= py && my <= py + PANEL_H;
     }
@@ -857,10 +1077,8 @@ public class ChatEmojiPanel {
 
         boolean isKaomoji = tab == 1;
         boolean isCustom = tab == 2;
-        int natural = isKaomoji ? KAO_COLS * KAO_COL_W + 8
-            : isCustom ? EMOTE_COLS * EMOTE_SLOT + 8 : COLS * SLOT + 8;
-        int pw = fitWidth(natural, panelW);
-        int px = clampX(sendX + iconS / 2 - pw / 2, pw, panelX, panelW);
+        int pw = Math.round(currentPanelW(panelW));
+        int px = Math.round(currentPanelX(panelX, panelW, iconS, pad));
         int py = Math.max(2, barTop - PANEL_H - 4);
 
         if (mx < px || mx > px + pw || my < py || my > py + PANEL_H) {
@@ -869,12 +1087,43 @@ public class ChatEmojiPanel {
         }
 
         if (my < py + TAB_H) {
-            int tabW = pw / 3;
-            int t = (mx - px) / tabW;
-            if (t >= 0 && t <= 2) {
-                tab = t;
-                scroll = 0;
-                if (t == 2) EmoteStore.refresh();
+            // 与渲染共用同一组边界：选中块留白的上下 2px 和分隔线区域不切换标签，也不穿透到下方网格。
+            int tabTop = tabTop(py);
+            int tabBottom = tabBottom(py);
+            if (my >= tabTop && my < tabBottom) {
+                int t = tabAt(mx, tabBounds(px, pw));
+                if (t >= 0) {
+                    int oldTab = tab;
+                    int oldScroll = scroll;
+                    int newW = panelWidthFor(t, panelW);
+                    int newX = panelLeftFor(newW, panelX, panelW, iconS, pad);
+                    if (animationOn() && t != oldTab) {
+                        // 从当前绘制几何出发（动画中途再点也不跳回起点），朝新 tab 的目标几何插值。
+                        tabFromPx = uiGeomInit ? animPx : px;
+                        tabFromPw = uiGeomInit ? animPw : pw;
+                        int[] curB = tabBounds(px, pw);
+                        tabFromPillL = lastPillValid ? lastPillL : curB[oldTab] + 2;
+                        tabFromPillR = lastPillValid ? lastPillR : curB[oldTab + 1] - 2;
+                        tabAnimStartMs = Util.getMeasuringTimeMs();
+                        tabAnimating = true;
+                        contentAnimStartMs = tabAnimStartMs;
+                        contentDir = Integer.compare(t, oldTab);
+                        prevTab = oldTab;
+                        prevScroll = oldScroll;
+                        contentAnimating = true;
+                        uiGeomInit = true;
+                    } else {
+                        tabAnimating = false;
+                        contentAnimating = false;
+                        prevTab = -1;
+                        animPx = newX;
+                        animPw = newW;
+                        uiGeomInit = true;
+                    }
+                    tab = t;
+                    scroll = 0;
+                    if (t == 2) EmoteStore.refresh();
+                }
             }
             return "";
         }
@@ -900,7 +1149,7 @@ public class ChatEmojiPanel {
             RecentEmojiStore.recordKaomoji(value);
             return value;
         } else if (isCustom) {
-            int cols = Math.max(1, (pw - 8) / EMOTE_SLOT);
+            int cols = Math.max(1, (pw - 16) / EMOTE_SLOT);
             java.util.List<java.io.File> emotes = EmoteStore.list();
             int col = (mx - px - 4) / EMOTE_SLOT;
             int row = (my - cy - 2 + scroll) / EMOTE_SLOT;
