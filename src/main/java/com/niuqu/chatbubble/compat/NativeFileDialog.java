@@ -20,6 +20,27 @@ public final class NativeFileDialog {
 
     private NativeFileDialog() {}
 
+    /**
+     * 显示文件选择框并强制置前。
+     * 原实现 new FileDialog((Frame) null, ...) 是无主窗口的原生对话框，Windows 不会把它
+     * 关联到 Minecraft 的 GLFW 窗口；游戏持续渲染时，对话框常被压在游戏窗口后面，玩家会
+     * 误以为点击发送图片按钮没反应。这里在 setVisible(true) 之前设为 topmost，
+     * 并用 invokeLater 在模态事件循环启动后 toFront()+requestFocus()，关闭后恢复。
+     */
+    private static void showInFront(FileDialog fd) {
+        fd.setAlwaysOnTop(true);
+        fd.setAutoRequestFocus(true);
+        SwingUtilities.invokeLater(() -> {
+            try {
+                fd.toFront();
+                fd.requestFocus();
+            } catch (Throwable ignored) {
+            }
+        });
+        fd.setVisible(true);
+        fd.setAlwaysOnTop(false);
+    }
+
     /** Opens a save dialog and writes image bytes. */
     public static void saveImage(byte[] bytes, String suggestedName) {
         if (bytes == null || bytes.length == 0 || open) return;
@@ -35,7 +56,7 @@ public final class NativeFileDialog {
                     int dot = name.lastIndexOf('.');
                     if (dot > 0) name = name.substring(0, dot);
                     fd.setFile(name + ext);
-                    fd.setVisible(true);
+                    showInFront(fd);
                     String dir = fd.getDirectory();
                     String file = fd.getFile();
                     if (dir != null && file != null) {
@@ -77,7 +98,7 @@ public final class NativeFileDialog {
                         return n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".jpeg")
                             || n.endsWith(".gif") || n.endsWith(".bmp");
                     });
-                    fd.setVisible(true);
+                    showInFront(fd);
                     File[] files = fd.getFiles();
                     if (files != null && files.length > 0) picked.set(java.util.Arrays.asList(files));
                     fd.dispose();
@@ -113,7 +134,7 @@ public final class NativeFileDialog {
                         String n = name.toLowerCase();
                         return n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".jpeg");
                     });
-                    fd.setVisible(true);
+                    showInFront(fd);
                     File[] files = fd.getFiles();
                     if (files != null && files.length > 0) picked.set(files[0]);
                     fd.dispose();
