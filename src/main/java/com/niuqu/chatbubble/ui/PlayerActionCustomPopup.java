@@ -1,5 +1,6 @@
 package com.niuqu.chatbubble.ui;
 
+import com.niuqu.chatbubble.ChatBubbleScreen;
 import com.niuqu.chatbubble.render.ChatBubbleTheme;
 import com.niuqu.chatbubble.render.RoundRectRenderer;
 
@@ -160,10 +161,8 @@ public class PlayerActionCustomPopup {
             && mouseY >= cancelY() && mouseY <= cancelY() + CANCEL_S;
         RoundRectRenderer.fill(g, cancelX(), cancelY(), cancelX() + CANCEL_S, cancelY() + CANCEL_S, 4f,
             ChatBubbleTheme.alphaBlend(hoverCancel ? c.popupHover() : c.inputBg(), a255));
-        String cross = "✕";
-        g.drawText(font, cross, cancelX() + (CANCEL_S - font.width(cross)) / 2,
-            cancelY() + (CANCEL_S - font.lineHeight) / 2 + 1,
-            ChatBubbleTheme.alphaBlend(c.textMuted(), a255), false);
+        ChatBubbleScreen.drawCenteredCloseGlyph(g, font, cancelX() + CANCEL_S / 2f, cancelY() + CANCEL_S / 2f, 1f,
+            ChatBubbleTheme.alphaBlend(c.textMuted(), a255));
 
         input.setX(ix);
         // 文字行的 y = 框顶 + INPUT_TEXT_OFFSET（框顶 = inputY()，与底栏同一规则）：

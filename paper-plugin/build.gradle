@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'com.niuqu.chatbubble'
-version = '3.2.3'
+version = '3.3.0'
 
 // ---- Paper 服务端版本（26.x 起换了版本体系） ----------------------------------------
 // 坐标不再是 "1.21.11-R0.1-SNAPSHOT"，而是 "<mc>.build.<build>-<channel>"，例如 26.2.build.135-stable。

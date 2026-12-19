@@ -6,6 +6,7 @@ import com.niuqu.chatbubble.channeldiet.ChannelDietFilter;
 import com.niuqu.chatbubble.input.MouseButtons;
 import com.niuqu.chatbubble.store.ChatMessageStore;
 import com.niuqu.chatbubble.render.Appearance;
+import com.niuqu.chatbubble.render.Animation;
 import com.niuqu.chatbubble.render.ChatBubbleTheme;
 import com.niuqu.chatbubble.render.AnimationStyle;
 import com.niuqu.chatbubble.render.RoundRectRenderer;
@@ -33,6 +34,9 @@ import net.minecraft.util.Mth;
 
 public class ChatBubbleConfigScreen extends Screen {
     private final Screen lastScreen;
+    /** 打开设置屏时的入场动画：200ms 轻微放大 + 上滑 + 底色蒙层淡出。 */
+    private static final long OPEN_ANIM_MS = 200L;
+    private final long openAnimStartMs = Util.getMillis();
 
     private ChatBubbleTheme.Colors c() {
         ChatBubbleTheme.Accent accent = themeAccent != null ? themeAccent : ChatBubbleTheme.Accent.BLUE;
@@ -1009,6 +1013,19 @@ public class ChatBubbleConfigScreen extends Screen {
             com.niuqu.chatbubble.texture.UiTextureManager.rl(com.niuqu.chatbubble.texture.UiElement.CONFIG_BG, texTheme()),
             0, 0, width, height, 0xC0 / 255f);
         tickAnims();
+        long openElapsed = Util.getMillis() - openAnimStartMs;
+        boolean openAnim = ChatBubbleClientSetup.config().animationEnabled() && openElapsed < OPEN_ANIM_MS;
+        float openE = 1f;
+        if (openAnim) {
+            float t = Mth.clamp(openElapsed / (float) OPEN_ANIM_MS, 0f, 1f);
+            openE = Animation.easeOutCubic(t);
+            float s = 0.965f + 0.035f * openE;
+            float dy = (1f - openE) * 10f;
+            g.getMatrices().pushMatrix();
+            g.getMatrices().translate(width / 2f, height / 2f + dy);
+            g.getMatrices().scale(s, s);
+            g.getMatrices().translate(-width / 2f, -height / 2f);
+        }
         g.drawText(font, title, width / 2 - font.width(title) / 2, 14, c().configTitle(), false);
 
         String tooltipKey = null;
@@ -1071,7 +1088,7 @@ public class ChatBubbleConfigScreen extends Screen {
                 int px = paletteX();
                 for (int i = 0; i < PALETTE.length; i++) {
                     int bx = px + i * 10, by = y + 12;
-                    g.fill(bx, by, bx + 8, by + 8, c().iconHover());
+                    g.fill(bx, by, bx + 8, by + 8, c().quoteBar());
                     g.fill(bx + 1, by + 1, bx + 7, by + 7, ChatBubbleConfig.parseHexColor(PALETTE[i], 0xFF000000));
                 }
             }
@@ -1093,6 +1110,13 @@ public class ChatBubbleConfigScreen extends Screen {
         if (changed > 0)
             g.drawText(font, Component.translatable("e33chat.config.changed", changed),
                 width / 2 + 112, height - 26, c().configLabel(), false);
+
+        if (openAnim) {
+            g.getMatrices().popMatrix();
+            int veil = Math.round((1f - openE) * 120f);
+            if (veil > 0)
+                g.fill(0, 0, width, height, ChatBubbleTheme.alphaBlend(c().panelBg(), veil));
+        }
 
         if (tooltipKey != null)
             // wrap to 190px like Forge/Neo's font.split — the single-Component overload
@@ -1124,7 +1148,7 @@ public class ChatBubbleConfigScreen extends Screen {
 
     private void drawPreview(UiCanvas g, int y, String hex) {
         int color = ChatBubbleConfig.parseHexColor(hex, 0xFF000000);
-        g.fill(previewX, y, previewX + 14, y + 14, c().iconHover());
+        g.fill(previewX, y, previewX + 14, y + 14, c().quoteBar());
         g.fill(previewX + 1, y + 1, previewX + 13, y + 13, color);
     }
 
